@@ -56,6 +56,12 @@ if (!fs.existsSync(MEDIA_UPLOADS_DIR)) {
 }
 app.use('/uploads/media', express.static(MEDIA_UPLOADS_DIR));
 
+const EDUCATION_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads', 'education');
+if (!fs.existsSync(EDUCATION_UPLOADS_DIR)) {
+  fs.mkdirSync(EDUCATION_UPLOADS_DIR, { recursive: true });
+}
+app.use('/uploads/education', express.static(EDUCATION_UPLOADS_DIR));
+
 // Static images directory from public/assets/images
 const PUBLIC_ASSETS_DIR = path.resolve(process.cwd(), 'public', 'assets', 'images');
 if (fs.existsSync(PUBLIC_ASSETS_DIR)) {
@@ -91,6 +97,28 @@ const upload = multer({
     fileSize: 250 * 1024 * 1024 // 250MB limit
   }
 });
+
+const educationImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 1,
+    fields: 0
+  }
+});
+
+function parseEducationImageUpload(req: Request, res: Response, next: NextFunction) {
+  educationImageUpload.single('image')(req, res, (err: unknown) => {
+    if (!err) return next();
+    const code = err && typeof err === 'object' && 'code' in err ? err.code : undefined;
+    return res.status(code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+      success: false,
+      error: code === 'LIMIT_FILE_SIZE'
+        ? 'حجم الصورة يتجاوز الحد الأقصى المسموح به (10 ميجابايت)'
+        : 'تعذر استقبال ملف الصورة'
+    });
+  });
+}
 
 // Admin Authentication Middleware
 async function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -2516,6 +2544,323 @@ app.get('/api/admin/ai/user-keys', requireAdmin, async (req: Request, res: Respo
 });
 
 // ==========================================
+// EDUCATION & ACADEMY API
+// ==========================================
+
+function maskAssessmentAnswers<T extends { questions: Array<Record<string, any>> }>(assessment: T) {
+  return {
+    ...assessment,
+    questions: assessment.questions.map(({ id, questionAr, questionEn, options, points }) => ({
+      id,
+      questionAr,
+      questionEn,
+      options,
+      points
+    }))
+  };
+}
+
+app.get('/api/education/tracks', async (_req: Request, res: Response) => {
+  try {
+    const tracks = await db.getEduTracks();
+    res.json({ success: true, tracks });
+  } catch (err) {
+    console.error('Failed to load education tracks:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل المسارات التعليمية' });
+  }
+});
+
+app.get('/api/education/tracks/:slug', async (req: Request, res: Response) => {
+  try {
+    const track = await db.getEduTrackBySlug(req.params.slug);
+    if (!track) return res.status(404).json({ success: false, error: 'المسار التعليمي غير موجود' });
+    res.json({ success: true, track });
+  } catch (err) {
+    console.error('Failed to load education track:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل تفاصيل المسار' });
+  }
+});
+
+app.get('/api/education/tracks/:trackSlug/lessons/:lessonSlug', async (req: Request, res: Response) => {
+  try {
+    const lesson = await db.getEduLessonBySlug(req.params.trackSlug, req.params.lessonSlug);
+    if (!lesson) return res.status(404).json({ success: false, error: 'الدرس التعليمي غير موجود' });
+
+    const assessments = await db.getEduAssessments(lesson.trackId);
+    const assessment = assessments.find(item =>
+      item.lessonId === lesson.id || item.stageId === lesson.stageId
+    );
+    res.json({
+      success: true,
+      lesson,
+      assessment: assessment ? maskAssessmentAnswers(assessment) : null
+    });
+  } catch (err) {
+    console.error('Failed to load education lesson:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل بيانات الدرس' });
+  }
+});
+
+app.get('/api/education/my-progress/:trackId', async (req: Request, res: Response) => {
+  try {
+    const user = await getUserFromReq(req);
+    if (!user) return res.json({ success: true, authenticated: false, progress: null });
+    const progress = await db.getUserTrackProgress(user.id, req.params.trackId);
+    if (!progress) return res.status(404).json({ success: false, error: 'المسار التعليمي غير موجود' });
+    res.json({ success: true, authenticated: true, progress });
+  } catch (err) {
+    console.error('Failed to load learner progress:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل تقدمك التعليمي' });
+  }
+});
+
+app.post('/api/education/enroll', requireUser, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const trackId = req.body?.trackId;
+    if (typeof trackId !== 'string' || !trackId.trim()) {
+      return res.status(400).json({ success: false, error: 'معرف المسار مطلوب' });
+    }
+    const enrollment = await db.enrollUserInTrack(user.id, trackId.trim());
+    res.json({ success: true, enrollment });
+  } catch (err) {
+    console.error('Education enrollment failed:', err);
+    res.status(400).json({ success: false, error: 'تعذر التسجيل في المسار التعليمي' });
+  }
+});
+
+app.post('/api/education/progress', requireUser, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const { trackId, stageId, lessonId, isCompleted, notes } = req.body || {};
+    if (![trackId, stageId, lessonId].every(value => typeof value === 'string' && value.trim()) ||
+        (isCompleted !== undefined && typeof isCompleted !== 'boolean') ||
+        (notes !== undefined && (typeof notes !== 'string' || notes.length > 2000))) {
+      return res.status(400).json({ success: false, error: 'بيانات تقدم الدرس غير صالحة' });
+    }
+
+    const progress = await db.recordLessonProgress(
+      user.id,
+      trackId.trim(),
+      stageId.trim(),
+      lessonId.trim(),
+      isCompleted !== false,
+      notes
+    );
+    await db.enrollUserInTrack(user.id, trackId.trim());
+    const summary = await db.getUserTrackProgress(user.id, trackId.trim());
+    res.json({ success: true, progress, summary });
+  } catch (err) {
+    console.error('Failed to record education progress:', err);
+    res.status(400).json({ success: false, error: 'فشل في حفظ تقدم الدرس' });
+  }
+});
+
+app.get('/api/education/assessments/:id', async (req: Request, res: Response) => {
+  try {
+    const assessment = await db.getEduAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ success: false, error: 'التقييم غير موجود' });
+    res.json({ success: true, assessment: maskAssessmentAnswers(assessment) });
+  } catch (err) {
+    console.error('Failed to load education assessment:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل الاختبار' });
+  }
+});
+
+app.post('/api/education/assessments/:id/submit', requireUser, async (req: Request, res: Response) => {
+  try {
+    const answers = req.body?.answers;
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+      return res.status(400).json({ success: false, error: 'يرجى تقديم إجابات صالحة للاختبار' });
+    }
+    const user = (req as any).user;
+    const result = await db.recordAssessmentAttempt(user.id, req.params.id, answers);
+    res.json({
+      success: true,
+      attempt: result.attempt,
+      passed: result.attempt.passed,
+      percentage: result.attempt.percentage,
+      score: result.attempt.score,
+      maxScore: result.attempt.maxScore,
+      feedback: result.feedback
+    });
+  } catch (err) {
+    console.error('Failed to submit education assessment:', err);
+    res.status(400).json({ success: false, error: 'تعذر تصحيح الاختبار' });
+  }
+});
+
+app.post('/api/education/certificates/issue', requireUser, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const trackId = req.body?.trackId;
+    const requestedName = req.body?.studentName;
+    if (typeof trackId !== 'string' || !trackId.trim() ||
+        (requestedName !== undefined && typeof requestedName !== 'string')) {
+      return res.status(400).json({ success: false, error: 'بيانات إصدار الشهادة غير صالحة' });
+    }
+    const progress = await db.getUserTrackProgress(user.id, trackId.trim());
+    if (!progress) return res.status(404).json({ success: false, error: 'المسار التعليمي غير موجود' });
+    if (!progress.certificate && (!progress.enrolled || progress.progressPercentage < 80 || !progress.passedFinalExam)) {
+      return res.status(403).json({
+        success: false,
+        error: 'يجب إكمال 80% من الدروس واجتياز التقييم النهائي لاستحقاق الشهادة'
+      });
+    }
+    const studentName = typeof requestedName === 'string' && requestedName.trim()
+      ? requestedName.trim()
+      : user.displayName || 'طالب أكاديمية كيان';
+    const certificate = await db.issueCertificate(user.id, trackId.trim(), studentName);
+    res.json({ success: true, certificate });
+  } catch (err) {
+    console.error('Failed to issue education certificate:', err);
+    res.status(400).json({ success: false, error: 'تعذر إصدار الشهادة' });
+  }
+});
+
+app.get('/api/education/certificates/:code', async (req: Request, res: Response) => {
+  try {
+    const certificate = await db.getCertificateByCode(req.params.code);
+    if (!certificate) {
+      return res.status(404).json({ success: false, error: 'الشهادة غير موجودة أو رمز التحقق غير صحيح' });
+    }
+    res.json({
+      success: true,
+      verified: true,
+      certificate: {
+        certificateCode: certificate.certificateCode,
+        studentName: certificate.studentName,
+        trackTitleAr: certificate.trackTitleAr,
+        trackTitleEn: certificate.trackTitleEn,
+        issuedAt: certificate.issuedAt,
+        finalScore: certificate.finalScore,
+        verificationUrl: certificate.verificationUrl
+      }
+    });
+  } catch (err) {
+    console.error('Failed to verify education certificate:', err);
+    res.status(500).json({ success: false, error: 'فشل في التحقق من الشهادة' });
+  }
+});
+
+app.get('/api/education/my-certificates', requireUser, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const certificates = await db.getUserCertificates(user.id);
+    res.json({ success: true, certificates });
+  } catch (err) {
+    console.error('Failed to load learner certificates:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل الشهادات' });
+  }
+});
+
+app.get('/api/admin/education/stats', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, stats: await db.getEduAdminStats() });
+  } catch (err) {
+    console.error('Failed to load education administration statistics:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل إحصائيات التعليم' });
+  }
+});
+
+app.get('/api/admin/education/students', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, students: await db.getEduAdminStudents() });
+  } catch (err) {
+    console.error('Failed to load education student administration data:', err);
+    res.status(500).json({ success: false, error: 'فشل في تحميل سجلات الطلاب' });
+  }
+});
+
+app.post('/api/admin/education/tracks', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const track = await db.createOrUpdateTrack(req.body || {});
+    res.json({ success: true, track });
+  } catch (err) {
+    console.error('Failed to save education track:', err);
+    res.status(400).json({ success: false, error: 'فشل في حفظ المسار' });
+  }
+});
+
+app.post('/api/admin/education/lessons', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const lesson = await db.createOrUpdateLesson(req.body || {});
+    res.json({ success: true, lesson });
+  } catch (err) {
+    console.error('Failed to save education lesson:', err);
+    res.status(400).json({ success: false, error: 'فشل في حفظ الدرس' });
+  }
+});
+
+app.delete('/api/admin/education/lessons/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const deleted = await db.deleteLesson(req.params.id);
+    if (!deleted) return res.status(404).json({ success: false, error: 'الدرس غير موجود' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Failed to delete education lesson:', err);
+    res.status(500).json({ success: false, error: 'فشل في حذف الدرس' });
+  }
+});
+
+app.post(
+  '/api/admin/education/upload-image',
+  requireAdmin,
+  parseEducationImageUpload,
+  async (req: Request, res: Response) => {
+    const file = req.file;
+    if (!file) return res.status(400).json({ success: false, error: 'لم يتم إرسال ملف صورة صالح' });
+
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+    if (!allowedMimes.has(file.mimetype)) {
+      return res.status(400).json({ success: false, error: 'نوع ملف الصورة غير مدعوم' });
+    }
+
+    const buffer = file.buffer;
+    let extension: string | undefined;
+    let detectedMime: string | undefined;
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      extension = 'jpg';
+      detectedMime = 'image/jpeg';
+    } else if (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+      buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a
+    ) {
+      extension = 'png';
+      detectedMime = 'image/png';
+    } else if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+      extension = 'webp';
+      detectedMime = 'image/webp';
+    } else if (buffer.length >= 6 && ['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6))) {
+      extension = 'gif';
+      detectedMime = 'image/gif';
+    }
+    if (!extension) {
+      return res.status(400).json({ success: false, error: 'محتوى الصورة غير صالح أو غير مدعوم' });
+    }
+    if (file.mimetype !== detectedMime) {
+      return res.status(400).json({ success: false, error: 'نوع الملف لا يطابق محتوى الصورة' });
+    }
+
+    const fileName = `edu_img_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${extension}`;
+    try {
+      await fs.promises.writeFile(path.join(EDUCATION_UPLOADS_DIR, fileName), buffer, { flag: 'wx' });
+      res.json({
+        success: true,
+        url: `/uploads/education/${fileName}`,
+        fileName,
+        size: file.size,
+        mimetype: file.mimetype
+      });
+    } catch (err) {
+      console.error('Failed to persist education image:', err);
+      res.status(500).json({ success: false, error: 'فشل في حفظ الصورة' });
+    }
+  }
+);
+
+// ==========================================
 // VITE OR STATIC SERVE
 // ==========================================
 async function startServer() {
@@ -2566,4 +2911,3 @@ async function startServer() {
 }
 
 startServer();
-

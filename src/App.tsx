@@ -29,6 +29,10 @@ import { NewsDetailPage } from './pages/news/NewsDetailPage.tsx';
 import { CVHubPage } from './pages/cv/CVHubPage.tsx';
 import { CVEditorPage } from './pages/cv/CVEditorPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
+import { EducationHubPage } from './pages/education/EducationHubPage.tsx';
+import { TrackDetailPage } from './pages/education/TrackDetailPage.tsx';
+import { LessonDetailPage } from './pages/education/LessonDetailPage.tsx';
+import { CertificateViewPage } from './pages/education/CertificateViewPage.tsx';
 
 export function AppContent() {
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -196,6 +200,37 @@ export function AppContent() {
 
     if (currentPath === '/cv' || currentPath.startsWith('/cv?')) {
       return <CVHubPage onNavigate={navigate} />;
+    }
+
+    // Education Routes
+    if (currentPath.startsWith('/education/certificates/')) {
+      const code = currentPath.replace('/education/certificates/', '').split('/')[0].split('?')[0];
+      if (code) {
+        return <CertificateViewPage code={code} onNavigate={navigate} />;
+      }
+    }
+
+    if (currentPath.includes('/lessons/')) {
+      // /education/tracks/:trackSlug/lessons/:lessonSlug
+      const parts = currentPath.split('/');
+      const trackIndex = parts.indexOf('tracks');
+      const lessonIndex = parts.indexOf('lessons');
+      if (trackIndex !== -1 && lessonIndex !== -1 && parts[trackIndex + 1] && parts[lessonIndex + 1]) {
+        const trackSlug = parts[trackIndex + 1];
+        const lessonSlug = parts[lessonIndex + 1].split('?')[0];
+        return <LessonDetailPage trackSlug={trackSlug} lessonSlug={lessonSlug} onNavigate={navigate} />;
+      }
+    }
+
+    if (currentPath.startsWith('/education/tracks/')) {
+      const slug = currentPath.replace('/education/tracks/', '').split('/')[0].split('?')[0].split('#')[0];
+      if (slug) {
+        return <TrackDetailPage slug={slug} onNavigate={navigate} />;
+      }
+    }
+
+    if (currentPath === '/education' || currentPath.startsWith('/education?')) {
+      return <EducationHubPage onNavigate={navigate} />;
     }
 
     if (currentPath === '/ai' || currentPath.startsWith('/ai')) {

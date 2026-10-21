@@ -71,3 +71,12 @@ export function getSafeAssetUrl(url: string | null | undefined, fallback: string
 
   return trimmed;
 }
+
+export const BANNER_APPS_STORE = '/assets/images/banner_apps_store.jpg';
+export const BANNER_PRODUCTS = '/assets/images/banner_products.jpg';
+export const BANNER_ACADEMY = '/assets/images/banner_academy.jpg';
+export const BANNER_TECH_NEWS = '/assets/images/banner_tech_news.jpg';
+export const BANNER_CV_BUILDER = '/assets/images/banner_cv_builder.jpg';
+export const BANNER_AI_STUDIO = '/assets/images/banner_ai_studio.jpg';
+export const KAYAN_HERO_COMMAND_CENTER = '/assets/images/kayan_platform_hero_animated.jpg';
+export const KAYAN_HERO_CYBER_SHIELD = '/assets/images/kayan_cyber_shield_animated.jpg';

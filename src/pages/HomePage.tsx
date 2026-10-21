@@ -8,6 +8,8 @@ import {
   Layers, ExternalLink, HardDrive, Check, Sparkles 
 } from 'lucide-react';
 import { getSafeAssetUrl, KAYAN_PDF_ICON, KAYAN_PDF_BANNER } from '../utils/assets.ts';
+import { AnimatedHeroSection } from '../components/home/AnimatedHeroSection.tsx';
+import { PlatformSectionsShowcase } from '../components/home/PlatformSectionsShowcase.tsx';
 
 interface HomePageProps {
   apps: Application[];
@@ -70,162 +72,16 @@ export const HomePage: React.FC<HomePageProps> = ({ apps, onNavigate, onDownload
         </div>
       </section>
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden pt-12 pb-16 md:pt-18 md:pb-24 border-b border-slate-200/60 kayan-gradient-hero">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-            
-            {/* Left/Start Column: Text & CTAs (7 cols) */}
-            <div className="lg:col-span-7 space-y-6 text-start">
-              
-              {/* Official Badge - Quiet text kicker */}
-              <div className="flex items-center gap-2 text-xs font-semibold text-sky-700">
-                <span className="flex h-2 w-2 rounded-full bg-sky-500 animate-pulse" />
-                <span>{lang === 'ar' ? 'المتجر الرسمي لتطبيقات كيان سوفت' : 'Official Kayan Soft Distribution Platform'}</span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span>© 2026</span>
-              </div>
+      {/* Animated Hero */}
+      <AnimatedHeroSection
+        onNavigate={onNavigate}
+        onDownloadClick={() => {
+          if (featuredApp) onDownloadClick(featuredApp);
+        }}
+      />
 
-              {/* Main Headline */}
-              <div className="space-y-3">
-                <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl leading-tight">
-                  {lang === 'ar' ? 'منصة كيان الرقمية' : 'Kayan Digital Platform'}
-                </h1>
-                <p className="text-xl font-semibold text-sky-600">
-                  {lang === 'ar' ? '«اكتشف التطبيقات والبرامج والمنتجات الرقمية وأدوات الذكاء الاصطناعي في مكان واحد.»' : '"Discover apps, software, digital products, and AI tools in one place."'}
-                </p>
-              </div>
-
-              {/* Subtext */}
-              <p className="text-base text-slate-600 leading-relaxed max-w-2xl">
-                {t('hero.description')}
-              </p>
-
-              {/* Trust Markers */}
-              <div className="flex flex-wrap items-center gap-y-2 gap-x-5 text-xs text-slate-500 pt-1">
-                <div className="flex items-center gap-1.5 font-medium text-slate-700">
-                  <CheckCircle2 className="h-4 w-4 text-sky-600" />
-                  <span>{t('hero.verifiedApks')}</span>
-                </div>
-                <div className="flex items-center gap-1.5 font-medium text-slate-700">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  <span>{lang === 'ar' ? 'معالجة محلية 100% دون إنترنت' : '100% Local On-Device Processing'}</span>
-                </div>
-                <div className="flex items-center gap-1.5 font-medium text-slate-700">
-                  <CheckCircle2 className="h-4 w-4 text-sky-600" />
-                  <span>{t('hero.independent')}</span>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-3 pt-4">
-                <button
-                  onClick={() => onNavigate('/apps')}
-                  className="flex items-center gap-2 rounded-xl bg-sky-600 px-6 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-sky-500 transition-all active:scale-98"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>{lang === 'ar' ? 'استعرض المنصة' : 'Explore Platform'}</span>
-                </button>
-
-                {featuredApp && (
-                  <button
-                    onClick={() => onNavigate(`/apps/${featuredApp.slug}`)}
-                    className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                  >
-                    <span>{lang === 'ar' ? 'استكشف التطبيقات' : 'Explore Apps'}</span>
-                    {dir === 'rtl' ? <ArrowLeft className="h-4 w-4 text-slate-400" /> : <ArrowRight className="h-4 w-4 text-slate-400" />}
-                  </button>
-                )}
-              </div>
-
-            </div>
-
-            {/* Right/End Column: Interactive App Hero Visualizer (5 cols) */}
-            <div className="lg:col-span-5">
-              <div className="relative rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-sky-500/5">
-                {/* Visual Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 p-2 border border-sky-100">
-                      <img
-                        src={KAYAN_PDF_ICON}
-                        alt="Kayan PDF"
-                        className="h-full w-full object-contain rounded-lg"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = KAYAN_PDF_ICON;
-                        }}
-                      />
-                    </div>
-                    <div className="text-start">
-                      <h4 className="text-base font-bold text-slate-900">
-                        {lang === 'ar' ? 'كيان PDF' : 'Kayan PDF'}
-                      </h4>
-                      <p className="text-xs text-slate-500 font-mono">
-                        v1.0.0 · com.kayansoft.kayanpdf
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100">
-                    {lang === 'ar' ? 'إصدار رسمي' : 'Official'}
-                  </span>
-                </div>
-
-                {/* Banner illustration */}
-                <div className="mt-4 overflow-hidden rounded-2xl border border-slate-100">
-                  <img
-                    src={KAYAN_PDF_BANNER}
-                    alt="Kayan PDF Features"
-                    className="h-44 w-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = KAYAN_PDF_BANNER;
-                    }}
-                  />
-                </div>
-
-                {/* Highlights List */}
-                <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-600 text-start">
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                    <span className="truncate">{lang === 'ar' ? 'تحويل الصور لـ PDF' : 'Images to PDF'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                    <span className="truncate">{lang === 'ar' ? 'مسح بالكاميرا' : 'Camera Scanner'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                    <span className="truncate">{lang === 'ar' ? 'ضغط ودمج الملفات' : 'Compress & Merge'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate">{lang === 'ar' ? '100% بدون إنترنت' : '100% Offline'}</span>
-                  </div>
-                </div>
-
-                {/* Direct Action */}
-                <div className="mt-5 flex items-center gap-2">
-                  <button
-                    onClick={() => featuredApp && onDownloadClick(featuredApp)}
-                    className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-sky-600 py-3 text-xs font-bold text-white shadow-sm hover:bg-sky-500 transition-all active:scale-98"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>{lang === 'ar' ? 'تحميل مباشر (APK)' : 'Download APK Direct'}</span>
-                  </button>
-                  <button
-                    onClick={() => featuredApp && onNavigate(`/apps/${featuredApp.slug}`)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    {lang === 'ar' ? 'عرض المواصفات' : 'Specs'}
-                  </button>
-                </div>
-
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
+      {/* Platform Sections Showcase */}
+      <PlatformSectionsShowcase onNavigate={onNavigate} />
       {/* Featured Application Deep-Dive */}
       {featuredApp && (
         <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

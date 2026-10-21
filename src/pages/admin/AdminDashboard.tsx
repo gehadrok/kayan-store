@@ -5,6 +5,7 @@ import { Application, Release, DashboardStats, ActivityLog, Product, ProductFile
 import { AIAdminSection } from '../../components/admin/AIAdminSection.tsx';
 import { AnnouncementsAdminSection } from '../../components/admin/AnnouncementsAdminSection.tsx';
 import { NewsAdminSection } from '../../components/admin/NewsAdminSection.tsx';
+import { EducationAdminSection } from '../../components/admin/EducationAdminSection.tsx';
 import { NewsAndTickerCenter } from '../../components/admin/NewsAndTickerCenter.tsx';
 import { 
   Shield, Key, Lock, LogOut, Plus, Edit3, Trash2, 
@@ -13,7 +14,7 @@ import {
   HardDrive, Calendar, ArrowRight, ArrowLeft, Clock,
   X, Check, AlertCircle, ShoppingBag, BookOpen, Laptop,
   FileCode, Video, Music, Palette, Image, Play, Download,
-  Brain, Megaphone, Newspaper
+  Brain, Megaphone, Newspaper, GraduationCap
 } from 'lucide-react';
 import { getSafeAssetUrl, KAYAN_PDF_ICON, KAYAN_PDF_BANNER } from '../../utils/assets.ts';
 
@@ -32,7 +33,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [loginSubmitting, setLoginSubmitting] = useState(false);
 
   // Dashboard state
-  const [activeTab, setActiveTab] = useState<'overview' | 'apps' | 'products' | 'releases' | 'activity' | 'security' | 'ai' | 'announcements' | 'news'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'apps' | 'products' | 'releases' | 'activity' | 'security' | 'ai' | 'announcements' | 'news' | 'education'>('overview');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [apps, setApps] = useState<Application[]>([]);
   const [products, setProducts] = useState<Product[]>([]); // Need to define Product type in imports
@@ -1078,6 +1079,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           <Newspaper className="w-3.5 h-3.5 text-sky-500" />
           {lang === 'ar' ? 'إدارة الأخبار وشريط الأخبار' : 'News & News Ticker'}
         </button>
+<button
+          onClick={() => setActiveTab('education')}
+          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 ${
+            activeTab === 'education' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <GraduationCap className="w-3.5 h-3.5 text-sky-500" />
+          {lang === 'ar' ? 'التعليم والأكاديمية' : 'Education & Academy'}
+        </button>
       </div>
 
       {/* Tab 1: Overview */}
@@ -1493,6 +1503,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           token={token}
           initialTab={activeTab === 'announcements' ? 'ticker' : 'news'}
         />
+      )}
+
+      {/* Tab: Education & Academy Management */}
+      {activeTab === 'education' && (
+        <EducationAdminSection />
       )}
 
       {/* CREATE / EDIT APPLICATION MODAL */}

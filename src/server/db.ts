@@ -7,6 +7,8 @@ import pkg from 'pg';
 const { Pool } = pkg;
 import { Application, Release, Screenshot, AdminUser, Session, ActivityLog, Product, ProductFile, Media, User, UserSession, Favorite, Review, Download, Entitlement, AIProject, AIAsset, AIDocument, AIProviderConfig, AIModelConfig, AIUserKeyConfig, AISettings, AIUsageStats, Announcement } from '../types.ts';
 import { UserCV } from '../types/cv.ts';
+import { EduTrack, EduStage, EduLesson, EduAssessment, EduEnrollment, EduLessonProgress, EduAssessmentAttempt, EduCertificate, UserTrackProgressSummary } from '../types/education.ts';
+import { defaultEduTrack, defaultEduStages, defaultEduLessons, defaultEduAssessments } from './educationSeed.ts';
 import { LocalDiskArtifactStorage, GitHubReleaseArtifactStorage, IArtifactStorage, getArtifactStorage } from './storage/index.ts';
 import { encrypt, decrypt } from './ai/utils/encryption.ts';
 
@@ -36,14 +38,22 @@ export interface DatabaseSchema {
   aiUsages?: any[];
   announcements?: Announcement[];
   cvs?: UserCV[];
+  eduTracks?: EduTrack[];
+  eduStages?: EduStage[];
+  eduLessons?: EduLesson[];
+  eduAssessments?: EduAssessment[];
+  eduEnrollments?: EduEnrollment[];
+  eduLessonProgress?: EduLessonProgress[];
+  eduAssessmentAttempts?: EduAssessmentAttempt[];
+  eduCertificates?: EduCertificate[];
 }
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const STORAGE_DRIVER = process.env.GITHUB_TOKEN ? 'github' : (process.env.STORAGE_DRIVER === 'local' ? 'local' : (IS_PROD ? 'github' : 'local'));
 const DATABASE_URL = process.env.DATABASE_URL;
 
-if (IS_PROD && !DATABASE_URL) {
-  throw new Error('Configuration Error: Missing required DATABASE_URL environment variable in production.');
+if ((IS_PROD || process.env.FORCE_POSTGRES === 'true' || process.env.STRICT_DB === 'true') && !DATABASE_URL) {
+  throw new Error('Configuration Error: Missing required DATABASE_URL environment variable when PostgreSQL is required.');
 }
 
 if (IS_PROD && STORAGE_DRIVER === 'github') {
@@ -502,6 +512,41 @@ class PostgresOrJsonDatabase {
         }
       ];
     }
+
+    if (!this.jsonData.eduTracks || this.jsonData.eduTracks.length === 0) {
+      this.jsonData.eduTracks = [{ ...defaultEduTrack }];
+    }
+    if (!this.jsonData.eduStages || this.jsonData.eduStages.length === 0) {
+      this.jsonData.eduStages = defaultEduStages.map(stage => ({ ...stage }));
+    } else {
+      for (const stage of this.jsonData.eduStages) {
+        const defaultStage = defaultEduStages.find(item => item.id === stage.id);
+        if (defaultStage) {
+          stage.imageUrl ||= defaultStage.imageUrl;
+          stage.animationType ||= defaultStage.animationType;
+          stage.interactiveConceptTitleAr ||= defaultStage.interactiveConceptTitleAr;
+          stage.interactiveConceptDescAr ||= defaultStage.interactiveConceptDescAr;
+        }
+      }
+    }
+    if (!this.jsonData.eduLessons || this.jsonData.eduLessons.length === 0) {
+      this.jsonData.eduLessons = defaultEduLessons.map(lesson => ({ ...lesson }));
+    } else {
+      for (const lesson of this.jsonData.eduLessons) {
+        const defaultLesson = defaultEduLessons.find(item => item.id === lesson.id);
+        if (!lesson.images || lesson.images.length === 0) {
+          lesson.images = defaultLesson?.images?.map(image => ({ ...image })) || [];
+        }
+        lesson.animationType ||= defaultLesson?.animationType;
+      }
+    }
+    if (!this.jsonData.eduAssessments || this.jsonData.eduAssessments.length === 0) {
+      this.jsonData.eduAssessments = defaultEduAssessments.map(assessment => ({ ...assessment }));
+    }
+    this.jsonData.eduEnrollments ||= [];
+    this.jsonData.eduLessonProgress ||= [];
+    this.jsonData.eduAssessmentAttempts ||= [];
+    this.jsonData.eduCertificates ||= [];
     
     return this.jsonData;
   }
@@ -511,7 +556,7 @@ class PostgresOrJsonDatabase {
       this.isPg = true;
       this.pool = new Pool({
         connectionString: DATABASE_URL,
-        ssl: DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false },
+        ssl: (DATABASE_URL.includes('localhost') || DATABASE_URL.includes('127.0.0.1') || DATABASE_URL.includes('sslmode=disable')) ? false : { rejectUnauthorized: false },
         connectionTimeoutMillis: 5000,
         idleTimeoutMillis: 30000
       });
@@ -941,94 +986,212 @@ class PostgresOrJsonDatabase {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS idx_user_cvs_user_id ON user_cvs(user_id);
+
+        CREATE TABLE IF NOT EXISTS edu_tracks (
+          id VARCHAR(64) PRIMARY KEY,
+          slug VARCHAR(128) UNIQUE NOT NULL,
+          title_ar VARCHAR(255) NOT NULL,
+          title_en VARCHAR(255) NOT NULL,
+          short_desc_ar TEXT NOT NULL,
+          short_desc_en TEXT NOT NULL,
+          full_desc_ar TEXT NOT NULL,
+          full_desc_en TEXT NOT NULL,
+          icon VARCHAR(128) NOT NULL DEFAULT 'Terminal',
+          banner_url TEXT NOT NULL DEFAULT '',
+          badge_url TEXT NOT NULL DEFAULT '',
+          level VARCHAR(64) NOT NULL DEFAULT 'all_levels',
+          estimated_hours INT NOT NULL DEFAULT 40,
+          is_published BOOLEAN NOT NULL DEFAULT TRUE,
+          sort_order INT NOT NULL DEFAULT 1,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_tracks_published ON edu_tracks(is_published);
+
+        CREATE TABLE IF NOT EXISTS edu_stages (
+          id VARCHAR(64) PRIMARY KEY,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          stage_number INT NOT NULL,
+          title_ar VARCHAR(255) NOT NULL,
+          title_en VARCHAR(255) NOT NULL,
+          desc_ar TEXT NOT NULL,
+          desc_en TEXT NOT NULL,
+          icon VARCHAR(128) NOT NULL DEFAULT 'BookOpen',
+          image_url VARCHAR(512),
+          animation_type VARCHAR(64),
+          interactive_concept_title_ar VARCHAR(255),
+          interactive_concept_desc_ar TEXT,
+          is_published BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_stages_track ON edu_stages(track_id, stage_number);
+
+        CREATE TABLE IF NOT EXISTS edu_lessons (
+          id VARCHAR(64) PRIMARY KEY,
+          stage_id VARCHAR(64) NOT NULL REFERENCES edu_stages(id) ON DELETE CASCADE,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          lesson_number INT NOT NULL,
+          slug VARCHAR(128) NOT NULL,
+          title_ar VARCHAR(255) NOT NULL,
+          title_en VARCHAR(255) NOT NULL,
+          duration_minutes INT NOT NULL DEFAULT 15,
+          content_ar TEXT NOT NULL,
+          content_en TEXT NOT NULL,
+          video_url TEXT,
+          attachments JSONB NOT NULL DEFAULT '[]',
+          linux_commands JSONB NOT NULL DEFAULT '[]',
+          practical_project JSONB,
+          images JSONB NOT NULL DEFAULT '[]',
+          animation_type VARCHAR(64),
+          is_free BOOLEAN NOT NULL DEFAULT TRUE,
+          is_published BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_lessons_stage ON edu_lessons(stage_id, lesson_number);
+        CREATE INDEX IF NOT EXISTS idx_edu_lessons_slug ON edu_lessons(track_id, slug);
+
+        ALTER TABLE edu_lessons ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]';
+        ALTER TABLE edu_lessons ADD COLUMN IF NOT EXISTS animation_type VARCHAR(64);
+        ALTER TABLE edu_stages ADD COLUMN IF NOT EXISTS image_url VARCHAR(512);
+        ALTER TABLE edu_stages ADD COLUMN IF NOT EXISTS animation_type VARCHAR(64);
+        ALTER TABLE edu_stages ADD COLUMN IF NOT EXISTS interactive_concept_title_ar VARCHAR(255);
+        ALTER TABLE edu_stages ADD COLUMN IF NOT EXISTS interactive_concept_desc_ar TEXT;
+
+        CREATE TABLE IF NOT EXISTS edu_assessments (
+          id VARCHAR(64) PRIMARY KEY,
+          stage_id VARCHAR(64) REFERENCES edu_stages(id) ON DELETE CASCADE,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          lesson_id VARCHAR(64) REFERENCES edu_lessons(id) ON DELETE CASCADE,
+          title_ar VARCHAR(255) NOT NULL,
+          title_en VARCHAR(255) NOT NULL,
+          desc_ar TEXT,
+          desc_en TEXT,
+          passing_score INT NOT NULL DEFAULT 70,
+          time_limit_minutes INT NOT NULL DEFAULT 15,
+          is_final BOOLEAN NOT NULL DEFAULT FALSE,
+          questions JSONB NOT NULL DEFAULT '[]',
+          is_published BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_assessments_track ON edu_assessments(track_id);
+
+        CREATE TABLE IF NOT EXISTS edu_enrollments (
+          id VARCHAR(64) PRIMARY KEY,
+          user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          enrolled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_accessed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          status VARCHAR(32) NOT NULL DEFAULT 'IN_PROGRESS',
+          completed_at TIMESTAMPTZ,
+          CONSTRAINT unique_user_track_enrollment UNIQUE(user_id, track_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_enrollments_user ON edu_enrollments(user_id);
+
+        CREATE TABLE IF NOT EXISTS edu_lesson_progress (
+          id VARCHAR(64) PRIMARY KEY,
+          user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          stage_id VARCHAR(64) NOT NULL REFERENCES edu_stages(id) ON DELETE CASCADE,
+          lesson_id VARCHAR(64) NOT NULL REFERENCES edu_lessons(id) ON DELETE CASCADE,
+          is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+          completed_at TIMESTAMPTZ,
+          last_studied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          notes TEXT,
+          CONSTRAINT unique_user_lesson_progress UNIQUE(user_id, lesson_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_progress_user ON edu_lesson_progress(user_id, track_id);
+
+        CREATE TABLE IF NOT EXISTS edu_assessment_attempts (
+          id VARCHAR(64) PRIMARY KEY,
+          assessment_id VARCHAR(64) NOT NULL REFERENCES edu_assessments(id) ON DELETE CASCADE,
+          user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          score INT NOT NULL,
+          max_score INT NOT NULL,
+          percentage NUMERIC(5, 2) NOT NULL,
+          passed BOOLEAN NOT NULL,
+          answers JSONB NOT NULL DEFAULT '{}',
+          attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_attempts_user ON edu_assessment_attempts(user_id, assessment_id);
+
+        CREATE TABLE IF NOT EXISTS edu_certificates (
+          id VARCHAR(64) PRIMARY KEY,
+          certificate_code VARCHAR(64) UNIQUE NOT NULL,
+          user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          track_id VARCHAR(64) NOT NULL REFERENCES edu_tracks(id) ON DELETE CASCADE,
+          student_name VARCHAR(255) NOT NULL,
+          track_title_ar VARCHAR(255) NOT NULL,
+          track_title_en VARCHAR(255) NOT NULL,
+          issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          final_score NUMERIC(5, 2) NOT NULL,
+          verification_url TEXT NOT NULL,
+          CONSTRAINT unique_user_track_cert UNIQUE(user_id, track_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_certs_user ON edu_certificates(user_id);
       `);
 
-      // Seed Announcements in PG if empty
-      const annCountRes = await this.pool.query('SELECT COUNT(*) FROM announcements');
-      if (parseInt(annCountRes.rows[0].count, 10) === 0) {
-        const defaultAnns = [
-          {
-            id: 'ann_welcome',
-            title: 'مرحباً بك في منصة كيان للمنتجات والبرمجيات',
-            message: 'اكتشف أحدث التطبيقات والأدوات الرقمية المصممة بعناية لتلبية احتياجاتك بكل أمان وخصوصية.',
-            type: 'info',
-            icon: 'Sparkles',
-            link: '/apps',
-            startAt: new Date(Date.now() - 86400000 * 7).toISOString(),
-            endAt: new Date(Date.now() + 86400000 * 365).toISOString(),
-            priority: 10,
-            displayOrder: 1,
-            active: true,
-            dismissible: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          },
-          {
-            id: 'ann_pdf',
-            title: 'إصدار جديد: كيان PDF 1.0.0',
-            message: 'الأداة الاحترافية لإنشاء وضغط ودمج مستندات PDF محلياً بدون إنترنت بنسبة 100%.',
-            type: 'new_product',
-            icon: 'FileText',
-            productId: 'prod_kayan_pdf',
-            link: '/products/kayan-pdf',
-            startAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-            endAt: new Date(Date.now() + 86400000 * 30).toISOString(),
-            priority: 20,
-            displayOrder: 2,
-            active: true,
-            dismissible: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          }
-        ];
-        for (const a of defaultAnns) {
-          await this.pool.query(
-            `INSERT INTO announcements (id, title, message, type, icon, link, product_id, start_at, end_at, priority, display_order, active, dismissible, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-            [a.id, a.title, a.message, a.type, a.icon, a.link, a.productId, a.startAt, a.endAt, a.priority, a.displayOrder, a.active, a.dismissible, a.createdAt, a.updatedAt]
-          );
-        }
-      }
-
-      // Seed AI Providers & Models in PG if empty
-      const provCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_providers');
-      if (parseInt(provCountRes.rows[0].count, 10) === 0) {
-        for (const p of defaultProviders) {
-          await this.pool.query(
-            `INSERT INTO ai_providers (id, name, display_name, status, type, base_url, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [p.id, p.name, p.displayName, p.status, p.type, p.baseUrl || null, p.createdAt, p.updatedAt]
-          );
-        }
-      }
-
-      const modelCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_models');
-      if (parseInt(modelCountRes.rows[0].count, 10) === 0) {
-        for (const m of defaultModels) {
-          await this.pool.query(
-            `INSERT INTO ai_models (id, provider_id, model_id, display_name_ar, display_name_en, active, default_for_capability, priority, capabilities, pricing_class, free_tier_status, max_context, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-            [m.id, m.providerId, m.modelId, m.displayNameAr, m.displayNameEn, m.active, m.defaultForCapability || null, m.priority, m.capabilities, m.pricingClass, m.freeTierStatus, m.maxContext || null, m.createdAt, m.updatedAt]
-          );
-        }
-      }
-
-      const settingsCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_settings');
-      if (parseInt(settingsCountRes.rows[0].count, 10) === 0) {
+      // 1. Seed initial Admins in PG if empty
+      const adminRes = await this.pool.query('SELECT COUNT(*) FROM admins');
+      if (parseInt(adminRes.rows[0].count, 10) === 0) {
         await this.pool.query(
-          `INSERT INTO ai_settings (id, routing_mode, allow_paid_fallback, max_retry_attempts, updated_at)
-           VALUES ($1, $2, $3, $4, NOW())`,
-          ['default_settings', 'AUTO', false, 3]
+          'INSERT INTO admins (id, username, email, password_hash) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING',
+          ['admin_root', adminUsername, 'gehadalsolihy99@gmail.com', passwordHash]
         );
       }
 
-      // Seed initial products if empty
+      // 2. Seed Applications and related assets in PG if empty
+      const appRes = await this.pool.query('SELECT COUNT(*) FROM applications');
+      if (parseInt(appRes.rows[0].count, 10) === 0) {
+        await this.pool.query(
+          `INSERT INTO applications (id, slug, name_ar, name_en, short_desc_ar, short_desc_en, full_desc_ar, full_desc_en, features_ar, features_en, category, min_android, package_name, icon_url, banner_url, privacy_url, terms_url, copyright, is_published, featured)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            defaultAppData.id, defaultAppData.slug, defaultAppData.nameAr, defaultAppData.nameEn,
+            defaultAppData.shortDescAr, defaultAppData.shortDescEn, defaultAppData.fullDescAr, defaultAppData.fullDescEn,
+            defaultAppData.featuresAr, defaultAppData.featuresEn, defaultAppData.category, defaultAppData.minAndroid,
+            defaultAppData.packageName, defaultAppData.iconUrl, defaultAppData.bannerUrl, defaultAppData.privacyUrl,
+            defaultAppData.termsUrl, defaultAppData.copyright, defaultAppData.isPublished, defaultAppData.featured
+          ]
+        );
+
+        await this.pool.query(
+          `INSERT INTO screenshots (id, app_id, url, caption_ar, caption_en, order_index)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (id) DO NOTHING`,
+          ['ss_1', defaultAppData.id, defaultAppData.bannerUrl, 'واجهة الأدوات الرئيسية', 'Main tools overview', 0]
+        );
+      }
+
+      const relRes = await this.pool.query('SELECT COUNT(*) FROM releases');
+      if (parseInt(relRes.rows[0].count, 10) === 0) {
+        await this.pool.query(
+          `INSERT INTO releases (id, app_id, version_name, version_code, apk_file_name, apk_download_url, apk_size, apk_size_bytes, sha256, min_android, release_notes_ar, release_notes_en, is_current, release_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            'rel_kayan_pdf_v1_0_0', defaultAppData.id, '1.0.0', 1, 'KayanPDF-v1.0.0.apk',
+            'https://github.com/gehadrok/kayan-store/releases/download/v1.0.0/KayanPDF-v1.0.0.apk',
+            '13.4 MB', 14036833, 'e60f28c7f373391ecddecd902fb20b24b745dcb51ebc21926f90d55d56533',
+            '7.0 / API 24',
+            'الإصدار الأولي المستقر لتطبيق كيان PDF مع دعم المعالجة المحلية بالكامل ومسح المستندات.',
+            'Initial stable release of Kayan PDF with full offline document processing and scanner support.',
+            true, '2026-09-01'
+          ]
+        );
+      }
+
+      // 3. Seed initial Products in PG if empty (Parent of announcements; must precede announcements)
       const prodCountRes = await this.pool.query('SELECT COUNT(*) FROM products');
       if (parseInt(prodCountRes.rows[0].count, 10) === 0) {
         for (const prod of defaultProducts) {
           await this.pool.query(
             `INSERT INTO products (id, slug, type, name_ar, name_en, short_desc_ar, short_desc_en, full_desc_ar, full_desc_en, features_ar, features_en, category, author, publisher, pages, language, isbn, version_name, version_code, package_name, min_android, release_notes_ar, release_notes_en, sha256, price, currency, tags, license, is_published, featured, status, icon_url, cover_url, banner_url, video_url, video_title)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)
+             ON CONFLICT (id) DO NOTHING`,
             [
               prod.id, prod.slug, prod.type, prod.nameAr, prod.nameEn,
               prod.shortDescAr, prod.shortDescEn, prod.fullDescAr, prod.fullDescEn,
@@ -1045,50 +1208,158 @@ class PostgresOrJsonDatabase {
         }
       }
 
-      // Seed initial data if empty
-      const adminRes = await this.pool.query('SELECT COUNT(*) FROM admins');
-      if (parseInt(adminRes.rows[0].count, 10) === 0) {
+      // 4. Seed Announcements in PG if empty or incomplete (Child of products)
+      const defaultAnns = [
+        {
+          id: 'ann_welcome',
+          title: 'مرحباً بك في منصة كيان للمنتجات والبرمجيات',
+          message: 'اكتشف أحدث التطبيقات والأدوات الرقمية المصممة بعناية لتلبية احتياجاتك بكل أمان وخصوصية.',
+          type: 'info',
+          icon: 'Sparkles',
+          link: '/apps',
+          startAt: new Date(Date.now() - 86400000 * 7).toISOString(),
+          endAt: new Date(Date.now() + 86400000 * 365).toISOString(),
+          priority: 10,
+          displayOrder: 1,
+          active: true,
+          dismissible: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        },
+        {
+          id: 'ann_pdf',
+          title: 'إصدار جديد: كيان PDF 1.0.0',
+          message: 'الأداة الاحترافية لإنشاء وضغط ودمج مستندات PDF محلياً بدون إنترنت بنسبة 100%.',
+          type: 'new_product',
+          icon: 'FileText',
+          productId: 'prod_kayan_pdf',
+          link: '/products/kayan-pdf',
+          startAt: new Date(Date.now() - 86400000 * 3).toISOString(),
+          endAt: new Date(Date.now() + 86400000 * 30).toISOString(),
+          priority: 20,
+          displayOrder: 2,
+          active: true,
+          dismissible: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      ];
+      for (const a of defaultAnns) {
         await this.pool.query(
-          'INSERT INTO admins (id, username, email, password_hash) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING',
-          ['admin_root', adminUsername, 'gehadalsolihy99@gmail.com', passwordHash]
+          `INSERT INTO announcements (id, title, message, type, icon, link, product_id, start_at, end_at, priority, display_order, active, dismissible, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           ON CONFLICT (id) DO NOTHING`,
+          [a.id, a.title, a.message, a.type, a.icon, a.link, a.productId || null, a.startAt, a.endAt, a.priority, a.displayOrder, a.active, a.dismissible, a.createdAt, a.updatedAt]
         );
       }
 
-      const appRes = await this.pool.query('SELECT COUNT(*) FROM applications');
-      if (parseInt(appRes.rows[0].count, 10) === 0) {
-        await this.pool.query(
-          `INSERT INTO applications (id, slug, name_ar, name_en, short_desc_ar, short_desc_en, full_desc_ar, full_desc_en, features_ar, features_en, category, min_android, package_name, icon_url, banner_url, privacy_url, terms_url, copyright, is_published, featured)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
-          [
-            defaultAppData.id, defaultAppData.slug, defaultAppData.nameAr, defaultAppData.nameEn,
-            defaultAppData.shortDescAr, defaultAppData.shortDescEn, defaultAppData.fullDescAr, defaultAppData.fullDescEn,
-            defaultAppData.featuresAr, defaultAppData.featuresEn, defaultAppData.category, defaultAppData.minAndroid,
-            defaultAppData.packageName, defaultAppData.iconUrl, defaultAppData.bannerUrl, defaultAppData.privacyUrl,
-            defaultAppData.termsUrl, defaultAppData.copyright, defaultAppData.isPublished, defaultAppData.featured
-          ]
-        );
+      // 5. Seed AI Providers & Models in PG if empty
+      const provCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_providers');
+      if (parseInt(provCountRes.rows[0].count, 10) === 0) {
+        for (const p of defaultProviders) {
+          await this.pool.query(
+            `INSERT INTO ai_providers (id, name, display_name, status, type, base_url, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (id) DO NOTHING`,
+            [p.id, p.name, p.displayName, p.status, p.type, p.baseUrl || null, p.createdAt, p.updatedAt]
+          );
+        }
+      }
 
+      const modelCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_models');
+      if (parseInt(modelCountRes.rows[0].count, 10) === 0) {
+        for (const m of defaultModels) {
+          await this.pool.query(
+            `INSERT INTO ai_models (id, provider_id, model_id, display_name_ar, display_name_en, active, default_for_capability, priority, capabilities, pricing_class, free_tier_status, max_context, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             ON CONFLICT (id) DO NOTHING`,
+            [m.id, m.providerId, m.modelId, m.displayNameAr, m.displayNameEn, m.active, m.defaultForCapability || null, m.priority, m.capabilities, m.pricingClass, m.freeTierStatus, m.maxContext || null, m.createdAt, m.updatedAt]
+          );
+        }
+      }
+
+      const settingsCountRes = await this.pool.query('SELECT COUNT(*) FROM ai_settings');
+      if (parseInt(settingsCountRes.rows[0].count, 10) === 0) {
         await this.pool.query(
-          `INSERT INTO screenshots (id, app_id, url, caption_ar, caption_en, order_index) VALUES ($1, $2, $3, $4, $5, $6)`,
-          ['ss_1', defaultAppData.id, defaultAppData.bannerUrl, 'واجهة الأدوات الرئيسية', 'Main tools overview', 0]
+          `INSERT INTO ai_settings (id, routing_mode, allow_paid_fallback, max_retry_attempts, updated_at)
+           VALUES ($1, $2, $3, $4, NOW())
+           ON CONFLICT (id) DO NOTHING`,
+          ['default_settings', 'AUTO', false, 3]
         );
       }
 
-      const relRes = await this.pool.query('SELECT COUNT(*) FROM releases');
-      if (parseInt(relRes.rows[0].count, 10) === 0) {
-        await this.pool.query(
-          `INSERT INTO releases (id, app_id, version_name, version_code, apk_file_name, apk_download_url, apk_size, apk_size_bytes, sha256, min_android, release_notes_ar, release_notes_en, is_current, release_date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-          [
-            'rel_kayan_pdf_v1_0_0', defaultAppData.id, '1.0.0', 1, 'KayanPDF-v1.0.0.apk',
-            'https://github.com/gehadrok/kayan-store/releases/download/v1.0.0/KayanPDF-v1.0.0.apk',
-            '13.4 MB', 14036833, 'e60f28c7f373391ecddecd902fb20b24b745dcb51ebc21926f90d55d56533',
-            '7.0 / API 24',
-            'الإصدار الأولي المستقر لتطبيق كيان PDF مع دعم المعالجة المحلية بالكامل ومسح المستندات.',
-            'Initial stable release of Kayan PDF with full offline document processing and scanner support.',
-            true, '2026-09-01'
-          ]
-        );
+      // 6. Seed Education Track hierarchy (with transaction & advisory lock)
+      const educationSeedClient = await this.pool.connect();
+      try {
+        await educationSeedClient.query('BEGIN');
+        await educationSeedClient.query('SELECT pg_advisory_xact_lock($1)', [741920261]);
+        const eduTrackCount = await educationSeedClient.query('SELECT COUNT(*) FROM edu_tracks');
+        if (parseInt(eduTrackCount.rows[0].count, 10) === 0) {
+          await educationSeedClient.query(
+            `INSERT INTO edu_tracks (id, slug, title_ar, title_en, short_desc_ar, short_desc_en, full_desc_ar, full_desc_en, icon, banner_url, badge_url, level, estimated_hours, is_published, sort_order, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+             ON CONFLICT DO NOTHING`,
+            [
+              defaultEduTrack.id, defaultEduTrack.slug, defaultEduTrack.titleAr, defaultEduTrack.titleEn,
+              defaultEduTrack.shortDescAr, defaultEduTrack.shortDescEn, defaultEduTrack.fullDescAr, defaultEduTrack.fullDescEn,
+              defaultEduTrack.icon, defaultEduTrack.bannerUrl, defaultEduTrack.badgeUrl || '',
+              defaultEduTrack.level, defaultEduTrack.estimatedHours, defaultEduTrack.isPublished, defaultEduTrack.sortOrder,
+              defaultEduTrack.createdAt, defaultEduTrack.updatedAt
+            ]
+          );
+
+          for (const stage of defaultEduStages) {
+            await educationSeedClient.query(
+              `INSERT INTO edu_stages (id, track_id, stage_number, title_ar, title_en, desc_ar, desc_en, icon, image_url, animation_type, interactive_concept_title_ar, interactive_concept_desc_ar, is_published, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+               ON CONFLICT DO NOTHING`,
+              [
+                stage.id, stage.trackId, stage.stageNumber, stage.titleAr, stage.titleEn,
+                stage.descAr, stage.descEn, stage.icon, stage.imageUrl || null, stage.animationType || null,
+                stage.interactiveConceptTitleAr || null, stage.interactiveConceptDescAr || null,
+                stage.isPublished, stage.createdAt, stage.updatedAt
+              ]
+            );
+          }
+
+          for (const lesson of defaultEduLessons) {
+            await educationSeedClient.query(
+              `INSERT INTO edu_lessons (id, stage_id, track_id, lesson_number, slug, title_ar, title_en, duration_minutes, content_ar, content_en, video_url, attachments, linux_commands, practical_project, images, animation_type, is_free, is_published, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+               ON CONFLICT DO NOTHING`,
+              [
+                lesson.id, lesson.stageId, lesson.trackId, lesson.lessonNumber, lesson.slug,
+                lesson.titleAr, lesson.titleEn, lesson.durationMinutes, lesson.contentAr, lesson.contentEn,
+                lesson.videoUrl || null, JSON.stringify(lesson.attachments || []),
+                JSON.stringify(lesson.linuxCommands || []),
+                lesson.practicalProject ? JSON.stringify(lesson.practicalProject) : null,
+                JSON.stringify(lesson.images || []), lesson.animationType || null,
+                lesson.isFree, lesson.isPublished, lesson.createdAt, lesson.updatedAt
+              ]
+            );
+          }
+
+          for (const assessment of defaultEduAssessments) {
+            await educationSeedClient.query(
+              `INSERT INTO edu_assessments (id, stage_id, track_id, lesson_id, title_ar, title_en, desc_ar, desc_en, passing_score, time_limit_minutes, is_final, questions, is_published, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+               ON CONFLICT DO NOTHING`,
+              [
+                assessment.id, assessment.stageId || null, assessment.trackId, assessment.lessonId || null,
+                assessment.titleAr, assessment.titleEn, assessment.descAr || null, assessment.descEn || null,
+                assessment.passingScore, assessment.timeLimitMinutes || 15, assessment.isFinal,
+                JSON.stringify(assessment.questions), assessment.isPublished,
+                assessment.createdAt, assessment.updatedAt
+              ]
+            );
+          }
+        }
+        await educationSeedClient.query('COMMIT');
+      } catch (err) {
+        await educationSeedClient.query('ROLLBACK');
+        throw err;
+      } finally {
+        educationSeedClient.release();
       }
 
       // Migration / Normalization: Ensure existing PostgreSQL records use production-safe asset URLs
@@ -1123,8 +1394,8 @@ class PostgresOrJsonDatabase {
     } catch (err: any) {
       const sanitizedMsg = (err?.message || '').replace(DATABASE_URL || '', '[REDACTED_DATABASE_URL]');
       if (IS_PROD || process.env.FORCE_POSTGRES === 'true' || process.env.STRICT_DB === 'true') {
-        console.error('Failed to initialize PostgreSQL tables in production:', sanitizedMsg);
-        throw new Error(`PostgreSQL initialization failed in production (no JSON fallback allowed): ${sanitizedMsg}`);
+        console.error('Failed to initialize PostgreSQL tables:', sanitizedMsg);
+        throw new Error(`PostgreSQL initialization failed (no JSON fallback allowed): ${sanitizedMsg}`);
       } else {
         console.log('ℹ️ Development environment: Operating with local storage mode.');
         this.isPg = false;
@@ -3925,6 +4196,950 @@ class PostgresOrJsonDatabase {
       this.saveJson(dbData);
       return dbData.cvs.length < initial;
     }
+  }
+
+  private mapPgEduTrack(row: any): EduTrack {
+    return {
+      id: row.id,
+      slug: row.slug,
+      titleAr: row.title_ar,
+      titleEn: row.title_en,
+      shortDescAr: row.short_desc_ar,
+      shortDescEn: row.short_desc_en,
+      fullDescAr: row.full_desc_ar,
+      fullDescEn: row.full_desc_en,
+      icon: row.icon,
+      bannerUrl: row.banner_url || '',
+      badgeUrl: row.badge_url || undefined,
+      level: row.level,
+      estimatedHours: Number(row.estimated_hours),
+      isPublished: row.is_published,
+      sortOrder: Number(row.sort_order),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  private mapPgEduStage(row: any): EduStage {
+    return {
+      id: row.id,
+      trackId: row.track_id,
+      stageNumber: Number(row.stage_number),
+      titleAr: row.title_ar,
+      titleEn: row.title_en,
+      descAr: row.desc_ar,
+      descEn: row.desc_en,
+      icon: row.icon,
+      imageUrl: row.image_url || undefined,
+      animationType: row.animation_type || undefined,
+      interactiveConceptTitleAr: row.interactive_concept_title_ar || undefined,
+      interactiveConceptDescAr: row.interactive_concept_desc_ar || undefined,
+      isPublished: row.is_published,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  private mapPgEduLesson(row: any): EduLesson {
+    const parseJson = <T>(value: T | string | null | undefined, fallback: T): T => {
+      if (value === null || value === undefined) return fallback;
+      return typeof value === 'string' ? JSON.parse(value) as T : value;
+    };
+    return {
+      id: row.id,
+      stageId: row.stage_id,
+      trackId: row.track_id,
+      lessonNumber: Number(row.lesson_number),
+      slug: row.slug,
+      titleAr: row.title_ar,
+      titleEn: row.title_en,
+      durationMinutes: Number(row.duration_minutes),
+      contentAr: row.content_ar,
+      contentEn: row.content_en,
+      videoUrl: row.video_url || undefined,
+      attachments: parseJson(row.attachments, []),
+      linuxCommands: parseJson(row.linux_commands, []),
+      practicalProject: parseJson(row.practical_project, undefined),
+      images: parseJson(row.images, []),
+      animationType: row.animation_type || undefined,
+      isFree: row.is_free,
+      isPublished: row.is_published,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  private mapPgEduAssessment(row: any): EduAssessment {
+    const questions = typeof row.questions === 'string' ? JSON.parse(row.questions) : row.questions;
+    return {
+      id: row.id,
+      stageId: row.stage_id || undefined,
+      trackId: row.track_id,
+      lessonId: row.lesson_id || undefined,
+      titleAr: row.title_ar,
+      titleEn: row.title_en,
+      descAr: row.desc_ar || undefined,
+      descEn: row.desc_en || undefined,
+      passingScore: Number(row.passing_score),
+      timeLimitMinutes: Number(row.time_limit_minutes),
+      isFinal: row.is_final,
+      questions: Array.isArray(questions) ? questions : [],
+      isPublished: row.is_published,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  private mapPgEduCertificate(row: any): EduCertificate {
+    return {
+      id: row.id,
+      certificateCode: row.certificate_code,
+      userId: row.user_id,
+      trackId: row.track_id,
+      studentName: row.student_name,
+      trackTitleAr: row.track_title_ar,
+      trackTitleEn: row.track_title_en,
+      issuedAt: row.issued_at,
+      finalScore: Number(row.final_score),
+      verificationUrl: row.verification_url
+    };
+  }
+
+  public async getEduTracks(includeUnpublished = false): Promise<EduTrack[]> {
+    const pool = this.pool;
+    const tracks = this.isPg && pool
+      ? (await pool.query(
+          includeUnpublished
+            ? 'SELECT * FROM edu_tracks ORDER BY sort_order, created_at'
+            : 'SELECT * FROM edu_tracks WHERE is_published = TRUE ORDER BY sort_order, created_at'
+        )).rows.map(row => this.mapPgEduTrack(row))
+      : (this.getJsonData().eduTracks || [])
+          .filter(track => includeUnpublished || track.isPublished)
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map(track => ({ ...track }));
+
+    return Promise.all(tracks.map(async track => {
+      const stages = await this.getEduStages(track.id, includeUnpublished);
+      track.stages = stages;
+      const lessons = stages.flatMap(stage => stage.lessons || []);
+      track.totalLessons = lessons.length;
+      track.totalDurationMinutes = lessons.reduce((total, lesson) => total + lesson.durationMinutes, 0);
+      return track;
+    }));
+  }
+
+  public async getEduTrackBySlug(slug: string, includeUnpublished = false): Promise<EduTrack | null> {
+    const pool = this.pool;
+    let track: EduTrack | null;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        includeUnpublished
+          ? 'SELECT * FROM edu_tracks WHERE slug = $1'
+          : 'SELECT * FROM edu_tracks WHERE slug = $1 AND is_published = TRUE',
+        [slug]
+      );
+      track = result.rows[0] ? this.mapPgEduTrack(result.rows[0]) : null;
+    } else {
+      track = (this.getJsonData().eduTracks || [])
+        .find(item => item.slug === slug && (includeUnpublished || item.isPublished)) || null;
+    }
+    if (!track) return null;
+
+    const stages = await this.getEduStages(track.id, includeUnpublished);
+    const lessons = stages.flatMap(stage => stage.lessons || []);
+    return {
+      ...track,
+      stages,
+      totalLessons: lessons.length,
+      totalDurationMinutes: lessons.reduce((total, lesson) => total + lesson.durationMinutes, 0)
+    };
+  }
+
+  public async getEduTrackById(id: string): Promise<EduTrack | null> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query('SELECT * FROM edu_tracks WHERE id = $1', [id]);
+      return result.rows[0] ? this.mapPgEduTrack(result.rows[0]) : null;
+    }
+    const track = (this.getJsonData().eduTracks || []).find(item => item.id === id);
+    return track ? { ...track } : null;
+  }
+
+  public async getEduStages(trackId: string, includeUnpublished = false): Promise<EduStage[]> {
+    const pool = this.pool;
+    const stages = this.isPg && pool
+      ? (await pool.query(
+          includeUnpublished
+            ? 'SELECT * FROM edu_stages WHERE track_id = $1 ORDER BY stage_number'
+            : 'SELECT * FROM edu_stages WHERE track_id = $1 AND is_published = TRUE ORDER BY stage_number',
+          [trackId]
+        )).rows.map(row => this.mapPgEduStage(row))
+      : (this.getJsonData().eduStages || [])
+          .filter(stage => stage.trackId === trackId && (includeUnpublished || stage.isPublished))
+          .sort((a, b) => a.stageNumber - b.stageNumber)
+          .map(stage => ({ ...stage }));
+
+    return Promise.all(stages.map(async stage => ({
+      ...stage,
+      lessons: await this.getEduLessons(stage.id, includeUnpublished)
+    })));
+  }
+
+  public async getEduLessons(stageId: string, includeUnpublished = false): Promise<EduLesson[]> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        includeUnpublished
+          ? 'SELECT * FROM edu_lessons WHERE stage_id = $1 ORDER BY lesson_number'
+          : 'SELECT * FROM edu_lessons WHERE stage_id = $1 AND is_published = TRUE ORDER BY lesson_number',
+        [stageId]
+      );
+      return result.rows.map(row => this.mapPgEduLesson(row));
+    }
+    return (this.getJsonData().eduLessons || [])
+      .filter(lesson => lesson.stageId === stageId && (includeUnpublished || lesson.isPublished))
+      .sort((a, b) => a.lessonNumber - b.lessonNumber)
+      .map(lesson => ({ ...lesson }));
+  }
+
+  public async getEduLessonById(lessonId: string): Promise<EduLesson | null> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query('SELECT * FROM edu_lessons WHERE id = $1', [lessonId]);
+      return result.rows[0] ? this.mapPgEduLesson(result.rows[0]) : null;
+    }
+    const lesson = (this.getJsonData().eduLessons || []).find(item => item.id === lessonId);
+    return lesson ? { ...lesson } : null;
+  }
+
+  public async getEduLessonBySlug(trackSlug: string, lessonSlug: string): Promise<EduLesson | null> {
+    const track = await this.getEduTrackBySlug(trackSlug);
+    if (!track) return null;
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        `SELECT l.* FROM edu_lessons l
+         JOIN edu_stages s ON s.id = l.stage_id
+         WHERE l.track_id = $1 AND l.slug = $2
+           AND l.is_published = TRUE AND s.is_published = TRUE`,
+        [track.id, lessonSlug]
+      );
+      return result.rows[0] ? this.mapPgEduLesson(result.rows[0]) : null;
+    }
+    const data = this.getJsonData();
+    const lesson = (data.eduLessons || []).find(item => {
+      const stage = (data.eduStages || []).find(candidate => candidate.id === item.stageId);
+      return item.trackId === track.id && item.slug === lessonSlug && item.isPublished && stage?.isPublished;
+    });
+    return lesson ? { ...lesson } : null;
+  }
+
+  public async getEduAssessments(trackId: string): Promise<EduAssessment[]> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        'SELECT * FROM edu_assessments WHERE track_id = $1 AND is_published = TRUE',
+        [trackId]
+      );
+      return result.rows.map(row => this.mapPgEduAssessment(row));
+    }
+    return (this.getJsonData().eduAssessments || [])
+      .filter(assessment => assessment.trackId === trackId && assessment.isPublished)
+      .map(assessment => ({ ...assessment }));
+  }
+
+  public async getEduAssessment(assessmentId: string): Promise<EduAssessment | null> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        'SELECT * FROM edu_assessments WHERE id = $1 AND is_published = TRUE',
+        [assessmentId]
+      );
+      return result.rows[0] ? this.mapPgEduAssessment(result.rows[0]) : null;
+    }
+    const assessment = (this.getJsonData().eduAssessments || [])
+      .find(item => item.id === assessmentId && item.isPublished);
+    return assessment ? { ...assessment } : null;
+  }
+
+  public async getUserEnrollment(userId: string, trackId: string): Promise<EduEnrollment | null> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        'SELECT * FROM edu_enrollments WHERE user_id = $1 AND track_id = $2',
+        [userId, trackId]
+      );
+      const row = result.rows[0];
+      return row ? {
+        id: row.id,
+        userId: row.user_id,
+        trackId: row.track_id,
+        enrolledAt: row.enrolled_at,
+        lastAccessedAt: row.last_accessed_at,
+        status: row.status,
+        completedAt: row.completed_at || undefined
+      } : null;
+    }
+    const enrollment = (this.getJsonData().eduEnrollments || [])
+      .find(item => item.userId === userId && item.trackId === trackId);
+    return enrollment ? { ...enrollment } : null;
+  }
+
+  public async enrollUserInTrack(userId: string, trackId: string): Promise<EduEnrollment> {
+    const track = await this.getEduTrackById(trackId);
+    if (!track || !track.isPublished) throw new Error('المسار التعليمي غير متاح');
+
+    const now = new Date().toISOString();
+    const existing = await this.getUserEnrollment(userId, trackId);
+    if (existing) {
+      const pool = this.pool;
+      if (this.isPg && pool) {
+        const result = await pool.query(
+          'UPDATE edu_enrollments SET last_accessed_at = $1 WHERE id = $2 RETURNING *',
+          [now, existing.id]
+        );
+        const row = result.rows[0];
+        return row ? {
+          id: row.id,
+          userId: row.user_id,
+          trackId: row.track_id,
+          enrolledAt: row.enrolled_at,
+          lastAccessedAt: row.last_accessed_at,
+          status: row.status,
+          completedAt: row.completed_at || undefined
+        } : { ...existing, lastAccessedAt: now };
+      }
+      const data = this.getJsonData();
+      const stored = (data.eduEnrollments || []).find(item => item.id === existing.id);
+      if (stored) stored.lastAccessedAt = now;
+      this.saveJson(data);
+      return { ...existing, lastAccessedAt: now };
+    }
+
+    const enrollment: EduEnrollment = {
+      id: `enr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      userId,
+      trackId,
+      enrolledAt: now,
+      lastAccessedAt: now,
+      status: 'IN_PROGRESS'
+    };
+
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        `INSERT INTO edu_enrollments (id, user_id, track_id, enrolled_at, last_accessed_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id, track_id) DO UPDATE
+         SET last_accessed_at = EXCLUDED.last_accessed_at
+         RETURNING *`,
+        [enrollment.id, userId, trackId, now, now, enrollment.status]
+      );
+      const row = result.rows[0];
+      return row ? {
+        id: row.id,
+        userId: row.user_id,
+        trackId: row.track_id,
+        enrolledAt: row.enrolled_at,
+        lastAccessedAt: row.last_accessed_at,
+        status: row.status,
+        completedAt: row.completed_at || undefined
+      } : enrollment;
+    }
+    const data = this.getJsonData();
+    data.eduEnrollments ||= [];
+    data.eduEnrollments.push(enrollment);
+    this.saveJson(data);
+    return enrollment;
+  }
+
+  public async getUserTrackProgress(userId: string, trackId: string): Promise<UserTrackProgressSummary | null> {
+    const track = await this.getEduTrackById(trackId);
+    if (!track || !track.isPublished) return null;
+    const stages = await this.getEduStages(trackId);
+    const lessons = stages.flatMap(stage => stage.lessons || []);
+    const enrollment = await this.getUserEnrollment(userId, trackId);
+    const pool = this.pool;
+    let completedIds = new Set<string>();
+    let passedFinalExam = false;
+    let examScore: number | undefined;
+    let certificate: EduCertificate | null = null;
+
+    if (this.isPg && pool) {
+      const progressResult = await pool.query(
+        'SELECT lesson_id FROM edu_lesson_progress WHERE user_id = $1 AND track_id = $2 AND is_completed = TRUE',
+        [userId, trackId]
+      );
+      completedIds = new Set(progressResult.rows.map(row => row.lesson_id));
+      const attemptResult = await pool.query(
+        `SELECT COALESCE(BOOL_OR(attempt.passed), FALSE) AS passed_final_exam,
+                MAX(attempt.percentage) FILTER (WHERE attempt.passed = TRUE) AS exam_score
+         FROM edu_assessment_attempts attempt
+         JOIN edu_assessments assessment ON assessment.id = attempt.assessment_id
+         WHERE attempt.user_id = $1 AND assessment.track_id = $2 AND assessment.is_final = TRUE`,
+        [userId, trackId]
+      );
+      passedFinalExam = attemptResult.rows[0]?.passed_final_exam === true;
+      if (attemptResult.rows[0]?.exam_score !== null && attemptResult.rows[0]?.exam_score !== undefined) {
+        examScore = Number(attemptResult.rows[0].exam_score);
+      }
+      const certificateResult = await pool.query(
+        'SELECT * FROM edu_certificates WHERE user_id = $1 AND track_id = $2',
+        [userId, trackId]
+      );
+      if (certificateResult.rows[0]) certificate = this.mapPgEduCertificate(certificateResult.rows[0]);
+    } else {
+      const data = this.getJsonData();
+      completedIds = new Set((data.eduLessonProgress || [])
+        .filter(progress => progress.userId === userId && progress.trackId === trackId && progress.isCompleted)
+        .map(progress => progress.lessonId));
+      const finalAssessmentIds = new Set((data.eduAssessments || [])
+        .filter(assessment => assessment.trackId === trackId && assessment.isFinal)
+        .map(assessment => assessment.id));
+      const passingAttempts = (data.eduAssessmentAttempts || [])
+        .filter(attempt => attempt.userId === userId && finalAssessmentIds.has(attempt.assessmentId) && attempt.passed);
+      passedFinalExam = passingAttempts.length > 0;
+      examScore = passingAttempts.reduce<number | undefined>(
+        (best, attempt) => best === undefined ? attempt.percentage : Math.max(best, attempt.percentage),
+        undefined
+      );
+      certificate = (data.eduCertificates || [])
+        .find(item => item.userId === userId && item.trackId === trackId) || null;
+      if (certificate) certificate = { ...certificate };
+    }
+
+    const stageProgress: UserTrackProgressSummary['stageProgress'] = {};
+    const lessonStatus: UserTrackProgressSummary['lessonStatus'] = {};
+    let completedLessons = 0;
+    let lastLesson: EduLesson | undefined;
+    let lastStage: EduStage | undefined;
+    for (const stage of stages) {
+      const stageLessons = stage.lessons || [];
+      const stageCompleted = stageLessons.filter(lesson => completedIds.has(lesson.id)).length;
+      completedLessons += stageCompleted;
+      for (const lesson of stageLessons) {
+        const isCompleted = completedIds.has(lesson.id);
+        lessonStatus[lesson.id] = isCompleted;
+        if (!isCompleted && !lastLesson) {
+          lastLesson = lesson;
+          lastStage = stage;
+        }
+      }
+      stageProgress[stage.id] = {
+        total: stageLessons.length,
+        completed: stageCompleted,
+        percentage: stageLessons.length ? Math.round(stageCompleted / stageLessons.length * 100) : 0
+      };
+    }
+
+    return {
+      enrolled: Boolean(enrollment),
+      totalLessons: lessons.length,
+      completedLessons,
+      progressPercentage: lessons.length ? Math.round(completedLessons / lessons.length * 100) : 0,
+      lastLessonId: lastLesson?.id,
+      lastLessonSlug: lastLesson?.slug,
+      lastStageId: lastStage?.id,
+      stageProgress,
+      lessonStatus,
+      certificate,
+      passedFinalExam,
+      examScore
+    };
+  }
+
+  public async recordLessonProgress(
+    userId: string,
+    trackId: string,
+    stageId: string,
+    lessonId: string,
+    isCompleted: boolean,
+    notes?: string
+  ): Promise<EduLessonProgress> {
+    const track = await this.getEduTrackById(trackId);
+    const stages = track?.isPublished ? await this.getEduStages(trackId) : [];
+    const stage = stages.find(item => item.id === stageId);
+    const lesson = stage?.lessons?.find(item => item.id === lessonId);
+    if (!track || !stage || !lesson || lesson.trackId !== trackId) {
+      throw new Error('بيانات المسار أو المرحلة أو الدرس غير متطابقة');
+    }
+
+    const now = new Date().toISOString();
+    const id = `prog_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        `INSERT INTO edu_lesson_progress (id, user_id, track_id, stage_id, lesson_id, is_completed, completed_at, last_studied_at, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (user_id, lesson_id) DO UPDATE SET
+           track_id = EXCLUDED.track_id,
+           stage_id = EXCLUDED.stage_id,
+           is_completed = EXCLUDED.is_completed,
+           completed_at = CASE
+             WHEN EXCLUDED.is_completed THEN COALESCE(edu_lesson_progress.completed_at, NOW())
+             ELSE NULL
+           END,
+           last_studied_at = EXCLUDED.last_studied_at,
+           notes = COALESCE(EXCLUDED.notes, edu_lesson_progress.notes)
+         RETURNING *`,
+        [id, userId, trackId, stageId, lessonId, isCompleted, isCompleted ? now : null, now, notes ?? null]
+      );
+      const row = result.rows[0];
+      return {
+        id: row.id,
+        userId: row.user_id,
+        trackId: row.track_id,
+        stageId: row.stage_id,
+        lessonId: row.lesson_id,
+        isCompleted: row.is_completed,
+        completedAt: row.completed_at || undefined,
+        lastStudiedAt: row.last_studied_at,
+        notes: row.notes || undefined
+      };
+    }
+
+    const data = this.getJsonData();
+    data.eduLessonProgress ||= [];
+    let progress = data.eduLessonProgress.find(item => item.userId === userId && item.lessonId === lessonId);
+    if (progress) {
+      progress.trackId = trackId;
+      progress.stageId = stageId;
+      progress.isCompleted = isCompleted;
+      progress.completedAt = isCompleted ? progress.completedAt || now : undefined;
+      progress.lastStudiedAt = now;
+      if (notes !== undefined) progress.notes = notes;
+    } else {
+      progress = {
+        id,
+        userId,
+        trackId,
+        stageId,
+        lessonId,
+        isCompleted,
+        completedAt: isCompleted ? now : undefined,
+        lastStudiedAt: now,
+        notes
+      };
+      data.eduLessonProgress.push(progress);
+    }
+    this.saveJson(data);
+    return { ...progress };
+  }
+
+  public async recordAssessmentAttempt(
+    userId: string,
+    assessmentId: string,
+    answers: Record<string, string>
+  ): Promise<{ attempt: EduAssessmentAttempt; assessment: EduAssessment; feedback: any[] }> {
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+      throw new Error('إجابات الاختبار غير صالحة');
+    }
+    const assessment = await this.getEduAssessment(assessmentId);
+    if (!assessment) throw new Error('التقييم المطلوب غير موجود أو غير متاح');
+
+    let totalPoints = 0;
+    let earnedPoints = 0;
+    const feedback = assessment.questions.map(question => {
+      totalPoints += question.points;
+      const userSelected = answers[question.id];
+      const isCorrect = userSelected === question.correctOptionId;
+      if (isCorrect) earnedPoints += question.points;
+      return {
+        questionId: question.id,
+        userSelected,
+        correctOptionId: question.correctOptionId,
+        isCorrect,
+        explanationAr: question.explanationAr,
+        explanationEn: question.explanationEn,
+        points: isCorrect ? question.points : 0
+      };
+    });
+    const percentage = totalPoints > 0 ? Number((earnedPoints / totalPoints * 100).toFixed(2)) : 0;
+    const now = new Date().toISOString();
+    const attempt: EduAssessmentAttempt = {
+      id: `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      assessmentId,
+      userId,
+      score: earnedPoints,
+      maxScore: totalPoints,
+      percentage,
+      passed: percentage >= assessment.passingScore,
+      answers,
+      attemptedAt: now
+    };
+
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      await pool.query(
+        `INSERT INTO edu_assessment_attempts
+           (id, assessment_id, user_id, score, max_score, percentage, passed, answers, attempted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          attempt.id, attempt.assessmentId, attempt.userId, attempt.score, attempt.maxScore,
+          attempt.percentage, attempt.passed, JSON.stringify(attempt.answers), attempt.attemptedAt
+        ]
+      );
+    } else {
+      const data = this.getJsonData();
+      data.eduAssessmentAttempts ||= [];
+      data.eduAssessmentAttempts.push(attempt);
+      this.saveJson(data);
+    }
+    return { attempt, assessment, feedback };
+  }
+
+  public async issueCertificate(userId: string, trackId: string, studentName: string): Promise<EduCertificate> {
+    const progress = await this.getUserTrackProgress(userId, trackId);
+    if (!progress) throw new Error('بيانات المسار غير موجودة');
+    if (progress.certificate) return progress.certificate;
+    if (!progress.enrolled || progress.progressPercentage < 80 || !progress.passedFinalExam) {
+      throw new Error('يجب إكمال 80% من الدروس واجتياز التقييم النهائي لاستحقاق الشهادة');
+    }
+
+    const track = await this.getEduTrackById(trackId);
+    if (!track || !track.isPublished) throw new Error('المسار غير متاح');
+    const normalizedName = studentName.trim();
+    if (normalizedName.length < 2 || normalizedName.length > 255) {
+      throw new Error('اسم حامل الشهادة غير صالح');
+    }
+
+    const code = `KAYAN-SEC-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
+    const now = new Date().toISOString();
+    const certificate: EduCertificate = {
+      id: `cert_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      certificateCode: code,
+      userId,
+      trackId,
+      studentName: normalizedName,
+      trackTitleAr: track.titleAr,
+      trackTitleEn: track.titleEn,
+      issuedAt: now,
+      finalScore: progress.examScore ?? progress.progressPercentage,
+      verificationUrl: `/education/certificates/${code}`
+    };
+
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        `INSERT INTO edu_certificates
+           (id, certificate_code, user_id, track_id, student_name, track_title_ar, track_title_en, issued_at, final_score, verification_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (user_id, track_id) DO NOTHING
+         RETURNING *`,
+        [
+          certificate.id, certificate.certificateCode, certificate.userId, certificate.trackId,
+          certificate.studentName, certificate.trackTitleAr, certificate.trackTitleEn,
+          certificate.issuedAt, certificate.finalScore, certificate.verificationUrl
+        ]
+      );
+      if (result.rows[0]) return this.mapPgEduCertificate(result.rows[0]);
+      const existing = await pool.query(
+        'SELECT * FROM edu_certificates WHERE user_id = $1 AND track_id = $2',
+        [userId, trackId]
+      );
+      if (!existing.rows[0]) throw new Error('تعذر حفظ الشهادة');
+      return this.mapPgEduCertificate(existing.rows[0]);
+    }
+
+    const data = this.getJsonData();
+    data.eduCertificates ||= [];
+    const existing = data.eduCertificates.find(item => item.userId === userId && item.trackId === trackId);
+    if (existing) return { ...existing };
+    data.eduCertificates.push(certificate);
+    this.saveJson(data);
+    return certificate;
+  }
+
+  public async getCertificateByCode(code: string): Promise<EduCertificate | null> {
+    const normalizedCode = code.trim().toUpperCase();
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        'SELECT * FROM edu_certificates WHERE UPPER(certificate_code) = $1',
+        [normalizedCode]
+      );
+      return result.rows[0] ? this.mapPgEduCertificate(result.rows[0]) : null;
+    }
+    const certificate = (this.getJsonData().eduCertificates || [])
+      .find(item => item.certificateCode.toUpperCase() === normalizedCode);
+    return certificate ? { ...certificate } : null;
+  }
+
+  public async getUserCertificates(userId: string): Promise<EduCertificate[]> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(
+        'SELECT * FROM edu_certificates WHERE user_id = $1 ORDER BY issued_at DESC',
+        [userId]
+      );
+      return result.rows.map(row => this.mapPgEduCertificate(row));
+    }
+    return (this.getJsonData().eduCertificates || [])
+      .filter(certificate => certificate.userId === userId)
+      .map(certificate => ({ ...certificate }));
+  }
+
+  public async getEduAdminStats(): Promise<{
+    tracksCount: number;
+    stagesCount: number;
+    lessonsCount: number;
+    enrollmentsCount: number;
+    certificatesIssued: number;
+    quizAttempts: number;
+    averageScore: string;
+  }> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(`
+        SELECT
+          (SELECT COUNT(*) FROM edu_tracks) AS tracks_count,
+          (SELECT COUNT(*) FROM edu_stages) AS stages_count,
+          (SELECT COUNT(*) FROM edu_lessons) AS lessons_count,
+          (SELECT COUNT(*) FROM edu_enrollments) AS enrollments_count,
+          (SELECT COUNT(*) FROM edu_certificates) AS certificates_issued,
+          COUNT(*) AS quiz_attempts,
+          COALESCE(AVG(percentage), 0) AS average_score
+        FROM edu_assessment_attempts
+      `);
+      const row = result.rows[0];
+      return {
+        tracksCount: Number(row.tracks_count),
+        stagesCount: Number(row.stages_count),
+        lessonsCount: Number(row.lessons_count),
+        enrollmentsCount: Number(row.enrollments_count),
+        certificatesIssued: Number(row.certificates_issued),
+        quizAttempts: Number(row.quiz_attempts),
+        averageScore: Number(row.average_score).toFixed(1)
+      };
+    }
+    const data = this.getJsonData();
+    const attempts = data.eduAssessmentAttempts || [];
+    const average = attempts.length
+      ? attempts.reduce((total, attempt) => total + attempt.percentage, 0) / attempts.length
+      : 0;
+    return {
+      tracksCount: (data.eduTracks || []).length,
+      stagesCount: (data.eduStages || []).length,
+      lessonsCount: (data.eduLessons || []).length,
+      enrollmentsCount: (data.eduEnrollments || []).length,
+      certificatesIssued: (data.eduCertificates || []).length,
+      quizAttempts: attempts.length,
+      averageScore: average.toFixed(1)
+    };
+  }
+
+  public async getEduAdminStudents(): Promise<Array<{
+    id: string;
+    email: string;
+    displayName: string;
+    createdAt: string;
+    enrolledTracks: number;
+    completedLessons: number;
+    earnedCerts: number;
+  }>> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query(`
+        SELECT u.id, u.email, u.display_name, u.created_at,
+               COUNT(DISTINCT e.id) AS enrolled_tracks,
+               COUNT(DISTINCT p.id) FILTER (WHERE p.is_completed = TRUE) AS completed_lessons,
+               COUNT(DISTINCT c.id) AS earned_certs
+        FROM users u
+        LEFT JOIN edu_enrollments e ON e.user_id = u.id
+        LEFT JOIN edu_lesson_progress p ON p.user_id = u.id
+        LEFT JOIN edu_certificates c ON c.user_id = u.id
+        GROUP BY u.id, u.email, u.display_name, u.created_at
+        ORDER BY completed_lessons DESC, enrolled_tracks DESC
+      `);
+      return result.rows.map(row => ({
+        id: row.id,
+        email: row.email,
+        displayName: row.display_name,
+        createdAt: row.created_at,
+        enrolledTracks: Number(row.enrolled_tracks),
+        completedLessons: Number(row.completed_lessons),
+        earnedCerts: Number(row.earned_certs)
+      }));
+    }
+    const data = this.getJsonData();
+    return (data.users || []).map(user => ({
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName || '',
+      createdAt: user.createdAt,
+      enrolledTracks: (data.eduEnrollments || []).filter(item => item.userId === user.id).length,
+      completedLessons: (data.eduLessonProgress || [])
+        .filter(item => item.userId === user.id && item.isCompleted).length,
+      earnedCerts: (data.eduCertificates || []).filter(item => item.userId === user.id).length
+    }));
+  }
+
+  public async createOrUpdateTrack(trackData: Partial<EduTrack>): Promise<EduTrack> {
+    const requiredText = (value: unknown, field: string, maxLength: number): string => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
+        throw new Error(`حقل ${field} غير صالح`);
+      }
+      return value.trim();
+    };
+    const id = trackData.id || `track_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const now = new Date().toISOString();
+    const estimatedHours = Number(trackData.estimatedHours ?? 40);
+    const sortOrder = Number(trackData.sortOrder ?? 1);
+    if (!Number.isInteger(estimatedHours) || estimatedHours < 1 || !Number.isInteger(sortOrder) || sortOrder < 0) {
+      throw new Error('قيم ساعات المسار أو ترتيبه غير صالحة');
+    }
+    const track: EduTrack = {
+      id,
+      slug: requiredText(trackData.slug, 'slug', 128),
+      titleAr: requiredText(trackData.titleAr, 'titleAr', 255),
+      titleEn: requiredText(trackData.titleEn, 'titleEn', 255),
+      shortDescAr: requiredText(trackData.shortDescAr, 'shortDescAr', 10000),
+      shortDescEn: requiredText(trackData.shortDescEn, 'shortDescEn', 10000),
+      fullDescAr: requiredText(trackData.fullDescAr, 'fullDescAr', 100000),
+      fullDescEn: requiredText(trackData.fullDescEn, 'fullDescEn', 100000),
+      icon: typeof trackData.icon === 'string' && trackData.icon.trim() ? trackData.icon.trim() : 'Terminal',
+      bannerUrl: typeof trackData.bannerUrl === 'string' ? trackData.bannerUrl.trim() : '',
+      badgeUrl: typeof trackData.badgeUrl === 'string' ? trackData.badgeUrl.trim() : undefined,
+      level: typeof trackData.level === 'string' && trackData.level.trim() ? trackData.level.trim() : 'all_levels',
+      estimatedHours,
+      isPublished: trackData.isPublished !== false,
+      sortOrder,
+      createdAt: trackData.createdAt || now,
+      updatedAt: now
+    };
+
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      await pool.query(
+        `INSERT INTO edu_tracks
+           (id, slug, title_ar, title_en, short_desc_ar, short_desc_en, full_desc_ar, full_desc_en,
+            icon, banner_url, badge_url, level, estimated_hours, is_published, sort_order, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         ON CONFLICT (id) DO UPDATE SET
+           slug = EXCLUDED.slug, title_ar = EXCLUDED.title_ar, title_en = EXCLUDED.title_en,
+           short_desc_ar = EXCLUDED.short_desc_ar, short_desc_en = EXCLUDED.short_desc_en,
+           full_desc_ar = EXCLUDED.full_desc_ar, full_desc_en = EXCLUDED.full_desc_en,
+           icon = EXCLUDED.icon, banner_url = EXCLUDED.banner_url, badge_url = EXCLUDED.badge_url,
+           level = EXCLUDED.level, estimated_hours = EXCLUDED.estimated_hours,
+           is_published = EXCLUDED.is_published, sort_order = EXCLUDED.sort_order, updated_at = NOW()`,
+        [
+          track.id, track.slug, track.titleAr, track.titleEn, track.shortDescAr, track.shortDescEn,
+          track.fullDescAr, track.fullDescEn, track.icon, track.bannerUrl, track.badgeUrl || '',
+          track.level, track.estimatedHours, track.isPublished, track.sortOrder, track.createdAt, track.updatedAt
+        ]
+      );
+    } else {
+      const data = this.getJsonData();
+      data.eduTracks ||= [];
+      const index = data.eduTracks.findIndex(item => item.id === id);
+      if (index >= 0) data.eduTracks[index] = track;
+      else data.eduTracks.push(track);
+      this.saveJson(data);
+    }
+    return track;
+  }
+
+  public async createOrUpdateLesson(lessonData: Partial<EduLesson>): Promise<EduLesson> {
+    const requiredText = (value: unknown, field: string, maxLength: number): string => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
+        throw new Error(`حقل ${field} غير صالح`);
+      }
+      return value.trim();
+    };
+    const trackId = requiredText(lessonData.trackId, 'trackId', 64);
+    const stageId = requiredText(lessonData.stageId, 'stageId', 64);
+    const stages = await this.getEduStages(trackId, true);
+    if (!stages.some(stage => stage.id === stageId)) {
+      throw new Error('المرحلة لا تتبع المسار المحدد');
+    }
+    const lessonNumber = Number(lessonData.lessonNumber ?? 1);
+    const durationMinutes = Number(lessonData.durationMinutes ?? 15);
+    if (!Number.isInteger(lessonNumber) || lessonNumber < 1 ||
+        !Number.isInteger(durationMinutes) || durationMinutes < 1) {
+      throw new Error('رقم الدرس أو مدته غير صالح');
+    }
+    const id = lessonData.id || `les_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const now = new Date().toISOString();
+    const lesson: EduLesson = {
+      id,
+      stageId,
+      trackId,
+      lessonNumber,
+      slug: requiredText(lessonData.slug, 'slug', 128),
+      titleAr: requiredText(lessonData.titleAr, 'titleAr', 255),
+      titleEn: requiredText(lessonData.titleEn, 'titleEn', 255),
+      durationMinutes,
+      contentAr: typeof lessonData.contentAr === 'string' ? lessonData.contentAr : '',
+      contentEn: typeof lessonData.contentEn === 'string' ? lessonData.contentEn : '',
+      videoUrl: lessonData.videoUrl,
+      attachments: lessonData.attachments || [],
+      linuxCommands: lessonData.linuxCommands || [],
+      practicalProject: lessonData.practicalProject,
+      images: lessonData.images || [],
+      animationType: lessonData.animationType,
+      isFree: lessonData.isFree !== false,
+      isPublished: lessonData.isPublished !== false,
+      createdAt: lessonData.createdAt || now,
+      updatedAt: now
+    };
+
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      await pool.query(
+        `INSERT INTO edu_lessons
+           (id, stage_id, track_id, lesson_number, slug, title_ar, title_en, duration_minutes,
+            content_ar, content_en, video_url, attachments, linux_commands, practical_project,
+            images, animation_type, is_free, is_published, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         ON CONFLICT (id) DO UPDATE SET
+           stage_id = EXCLUDED.stage_id, track_id = EXCLUDED.track_id,
+           lesson_number = EXCLUDED.lesson_number, slug = EXCLUDED.slug,
+           title_ar = EXCLUDED.title_ar, title_en = EXCLUDED.title_en,
+           duration_minutes = EXCLUDED.duration_minutes, content_ar = EXCLUDED.content_ar,
+           content_en = EXCLUDED.content_en, video_url = EXCLUDED.video_url,
+           attachments = EXCLUDED.attachments, linux_commands = EXCLUDED.linux_commands,
+           practical_project = EXCLUDED.practical_project, images = EXCLUDED.images,
+           animation_type = EXCLUDED.animation_type, is_free = EXCLUDED.is_free,
+           is_published = EXCLUDED.is_published, updated_at = NOW()`,
+        [
+          lesson.id, lesson.stageId, lesson.trackId, lesson.lessonNumber, lesson.slug,
+          lesson.titleAr, lesson.titleEn, lesson.durationMinutes, lesson.contentAr, lesson.contentEn,
+          lesson.videoUrl || null, JSON.stringify(lesson.attachments),
+          JSON.stringify(lesson.linuxCommands),
+          lesson.practicalProject ? JSON.stringify(lesson.practicalProject) : null,
+          JSON.stringify(lesson.images), lesson.animationType || null,
+          lesson.isFree, lesson.isPublished, lesson.createdAt, lesson.updatedAt
+        ]
+      );
+    } else {
+      const data = this.getJsonData();
+      data.eduLessons ||= [];
+      const index = data.eduLessons.findIndex(item => item.id === id);
+      if (index >= 0) data.eduLessons[index] = lesson;
+      else data.eduLessons.push(lesson);
+      this.saveJson(data);
+    }
+    return lesson;
+  }
+
+  public async deleteLesson(id: string): Promise<boolean> {
+    const pool = this.pool;
+    if (this.isPg && pool) {
+      const result = await pool.query('DELETE FROM edu_lessons WHERE id = $1', [id]);
+      return (result.rowCount || 0) > 0;
+    }
+    const data = this.getJsonData();
+    const initialLength = (data.eduLessons || []).length;
+    const assessmentIds = new Set((data.eduAssessments || [])
+      .filter(assessment => assessment.lessonId === id)
+      .map(assessment => assessment.id));
+    data.eduLessons = (data.eduLessons || []).filter(lesson => lesson.id !== id);
+    data.eduLessonProgress = (data.eduLessonProgress || []).filter(progress => progress.lessonId !== id);
+    data.eduAssessments = (data.eduAssessments || []).filter(assessment => assessment.lessonId !== id);
+    data.eduAssessmentAttempts = (data.eduAssessmentAttempts || [])
+      .filter(attempt => !assessmentIds.has(attempt.assessmentId));
+    if (data.eduLessons.length !== initialLength) this.saveJson(data);
+    return data.eduLessons.length < initialLength;
   }
 }
 
