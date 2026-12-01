@@ -245,7 +245,7 @@ export const EducationHubPage: React.FC<EducationHubPageProps> = ({ onNavigate }
             <div className="lg:col-span-5">
               <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl">
                 <img
-                  src="/src/assets/images/edu_kali_cyber_hero_1792006149313.jpg"
+                  src="/assets/images/edu_kali_cyber_hero_1792006149313.jpg"
                   alt="Kali Linux Cybersecurity Academy"
                   className="w-full h-72 sm:h-80 object-cover"
                   referrerPolicy="no-referrer"

@@ -10,8 +10,8 @@ export const defaultEduTrack: EduTrack = {
   fullDescAr: 'مسار عملي متخصص يأخذك خطوة بخطوة من المبادئ الأولية لأنظمة التشغيل والشبكات، مروراً باحتراف سطر الأوامر في Linux والبرمجة بلغة Python، وصولاً إلى تقنيات الاستطلاع، فحص الثغرات، والتحصين الدفاعي، مع الالتزام التام بأخلاقيات المهنة وحدود الترخيص المصرح به.',
   fullDescEn: 'A hands-on professional curriculum taking you from computer & network fundamentals to Linux CLI mastery, Python security scripting, reconnaissance, vulnerability analysis, and network defense within safe, isolated virtual environments.',
   icon: 'Terminal',
-  bannerUrl: '/src/assets/images/edu_kali_cyber_hero_1792006149313.jpg',
-  badgeUrl: '/src/assets/images/edu_cert_badge_1792006149583.jpg',
+  bannerUrl: '/assets/images/edu_kali_cyber_hero_1792006149313.jpg',
+  badgeUrl: '/assets/images/edu_cert_badge_1792006149583.jpg',
   level: 'all_levels',
   estimatedHours: 48,
   isPublished: true,
@@ -222,7 +222,7 @@ Cybersecurity is the discipline and practice of safeguarding computer systems, n
     images: [
       {
         id: 'img_1_1_arch',
-        url: '/src/assets/images/edu_lab_diagram_1792006149845.jpg',
+        url: '/assets/images/edu_lab_diagram_1792006149845.jpg',
         titleAr: 'مخطط بنية المختبر الافتراضي المعزول وثالوث الأمان',
         titleEn: 'Isolated Virtual Lab Architecture & Security Topology',
         descriptionAr: 'رسم توضيحي يوضح فصل بيئة الاختبار الافتراضية عن الشبكة الحقيقية لحماية البيانات وضمان السرية والسلامة.',
@@ -275,7 +275,7 @@ Key aspects include:
     images: [
       {
         id: 'img_1_2_phases',
-        url: '/src/assets/images/edu_pentest_phases_1792007742831.jpg',
+        url: '/assets/images/edu_pentest_phases_1792153716360.jpg',
         titleAr: 'المراحل الخمس المعتمدة لاختبار الاختراق الأخلاقي المصرح به',
         titleEn: 'Authorized Ethical Penetration Testing 5 Phases',
         descriptionAr: 'مخطط تفصيلي للمراحل الخمس المعتمدة لاختبار الأمان الأخلاقي في إطار التفويض المسبق.',
@@ -377,7 +377,7 @@ Learn how to configure an isolated host-only network topology with Kali Linux as
     images: [
       {
         id: 'img_2_1_vbox',
-        url: '/src/assets/images/edu_vbox_setup_1792007692180.jpg',
+        url: '/assets/images/edu_vbox_setup_1792153558965.jpg',
         titleAr: 'خطوات إعداد VirtualBox وتكوين محول الشبكة المعزول Host-Only',
         titleEn: 'VirtualBox VM Setup & Host-Only Network Configuration',
         descriptionAr: 'دليل مرئي تفصيلي لخطوات إنشاء الآلة الافتراضية، وتخصيص الذاكرة العشوائية والمعالجات، وتفعيل محول Host-Only Adapter.',
@@ -389,7 +389,7 @@ Learn how to configure an isolated host-only network topology with Kali Linux as
       },
       {
         id: 'img_2_1_desktop',
-        url: '/src/assets/images/edu_kali_desktop_terminal_1792007585350.jpg',
+        url: '/assets/images/edu_kali_desktop_1792153577032.jpg',
         titleAr: 'واجهة سطح مكتب Kali Linux وتشغيل سطر الأوامر الأولي',
         titleEn: 'Kali Linux XFCE Desktop & Primary Terminal Launch',
         descriptionAr: 'واجهة سطح المكتب والطرفية الرئيسية في Kali Linux مع استعراض قائمة أدوات الأمن السيبراني المدمجة.',
@@ -455,7 +455,7 @@ Linux organizes files in a single unified tree starting from root \`/\`. Key dir
     images: [
       {
         id: 'img_3_1_cli_perm',
-        url: '/src/assets/images/edu_linux_cli_1792007708961.jpg',
+        url: '/assets/images/edu_linux_cli_1792153596311.jpg',
         titleAr: 'تفكيك أذونات الملفات في Linux وشرح أمر chmod وصلاحيات root',
         titleEn: 'Linux File Permissions Breakdown (chmod rwx) & User Privileges',
         descriptionAr: 'مخطط تعليمي يفكك بالتفصيل خانات الإذن rwx للمالك والمجموعة والآخرين ومقارنتها بالصيغة الثمانية (Octal).',
@@ -514,7 +514,7 @@ Explaining the SYN, SYN-ACK, ACK handshake mechanism, common networking ports, a
     images: [
       {
         id: 'img_4_1_tcp',
-        url: '/src/assets/images/edu_networking_tcp_handshake_1792007585740.jpg',
+        url: '/assets/images/edu_networking_tcp_1792153626663.jpg',
         titleAr: 'مخطط المصافحة الثلاثية في بروتوكول TCP/IP وتبادل حزم SYN وACK',
         titleEn: 'TCP/IP 3-Way Handshake Connection Protocol & State Flow',
         descriptionAr: 'مخطط تعليمي يوضح تسلسل تبادل حزم المصافحة الثلاثية بين العميل والخادم وحالات المنافذ المستمعة والمغلقة.',
@@ -580,7 +580,7 @@ Learn how to use Python's built-in \`socket\` module to programmatically interac
     images: [
       {
         id: 'img_5_1_socket_script',
-        url: '/src/assets/images/edu_python_script_1792007726081.jpg',
+        url: '/assets/images/edu_python_script_1792153652664.jpg',
         titleAr: 'كود سكريبت فحص المنافذ بلغة Python عبر مكتبة socket ومخرجات التنفيذ',
         titleEn: 'Python Socket Port Scanner Code Structure & Scanner Output',
         descriptionAr: 'هيكلية سكريبت بايثون لاستكشاف المنافذ المحلية مع معالجة الاستثناءات وتوضيح حالات OPEN وCLOSED على الطرفية.',
@@ -639,7 +639,7 @@ Deep dive into TCP SYN scans (-sS), service fingerprinting (-sV), and packet cap
     images: [
       {
         id: 'img_6_1_nmap_wireshark',
-        url: '/src/assets/images/edu_nmap_wireshark_scan_1792007588216.jpg',
+        url: '/assets/images/edu_nmap_wireshark_1792153677984.jpg',
         titleAr: 'فحص المنافذ والخدمات بـ Nmap ومطابقة الحزم الملتقطة في Wireshark',
         titleEn: 'Nmap Port & Service Scan with Live Wireshark Packet Inspection',
         descriptionAr: 'شاشة مقارنة توضح أوامر فحص Nmap للخدمات مع تحليل حزم SYN وRST الملتقطة في بيئة Wireshark.',
@@ -690,7 +690,7 @@ Step-by-step review of standard industry methodology from scoping and vulnerabil
     images: [
       {
         id: 'img_7_1_pentest_methodology',
-        url: '/src/assets/images/edu_pentest_phases_1792007742831.jpg',
+        url: '/assets/images/edu_pentest_phases_1792153716360.jpg',
         titleAr: 'مخطط المراحل الخمس لاختبار الاختراق الأخلاقي في البيئات المصرح بها',
         titleEn: 'Authorized Penetration Testing 5 Phases & Scope',
         descriptionAr: 'مخطط تعليمي يوضح تدفق العمليات من الاستطلاع والمسح إلى استغلال الثغرات التجريبي وصياغة تقارير المعالجة.',
@@ -750,7 +750,7 @@ Learn the Default Deny principle, setting up UFW rules, rate-limiting SSH connec
     images: [
       {
         id: 'img_8_1_ufw_defense',
-        url: '/src/assets/images/edu_firewall_ufw_defense_1792007586472.jpg',
+        url: '/assets/images/edu_firewall_ufw_1792153733622.jpg',
         titleAr: 'بنية جدار الحماية UFW في Linux وتطبيق سياسة المنع الافتراضي وتصفية المنافذ',
         titleEn: 'Linux UFW & iptables Architecture: Default Deny & Port Filtering',
         descriptionAr: 'رسم بياني يوضح مسار حزم الشبكة عبر جدار الحماية UFW وتطبيق قيود المنافذ وحظر الهجمات.',
@@ -843,7 +843,7 @@ Integrate your Kali Linux command line proficiency, networking inspection, and d
     images: [
       {
         id: 'img_9_1_capstone_workflow',
-        url: '/src/assets/images/edu_capstone_lab_1792007761511.jpg',
+        url: '/assets/images/edu_capstone_lab_1792153753192.jpg',
         titleAr: 'المخطط التنفيذي لمشروع التخرج: تدقيق الأمان، مراقبة الشبكة، وصياغة التقرير',
         titleEn: 'Capstone Security Audit Workflow: Hardening, IDS Monitoring & Reporting',
         descriptionAr: 'مخطط شامل لتدفق مراحل تنفيذ تدقيق الأمان لمشروع التخرج وتطبيق التحصين وإصدار تقرير المطابقة النهائي.',

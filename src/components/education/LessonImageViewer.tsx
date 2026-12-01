@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LessonImage } from '../../types/education.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { getSafeAssetUrl } from '../../utils/assets.ts';
 import { 
   Maximize2, ZoomIn, ZoomOut, X, AlertCircle, RefreshCw, 
   ExternalLink, Image as ImageIcon, ChevronLeft, ChevronRight 
@@ -111,7 +112,7 @@ export const LessonImageViewer: React.FC<LessonImageViewerProps> = ({
                   onClick={() => { setSelectedImage(img); setZoomScale(1); }}
                 >
                   <img
-                    src={img.url}
+                    src={getSafeAssetUrl(img.url, img.url)}
                     alt={lang === 'ar' ? (img.altAr || img.titleAr) : (img.altEn || img.titleEn || img.titleAr)}
                     loading="lazy"
                     decoding="async"
@@ -197,7 +198,7 @@ export const LessonImageViewer: React.FC<LessonImageViewerProps> = ({
               </button>
 
               <a
-                href={selectedImage.url}
+                href={getSafeAssetUrl(selectedImage.url, selectedImage.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
@@ -228,7 +229,7 @@ export const LessonImageViewer: React.FC<LessonImageViewerProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               <img
-                src={selectedImage.url}
+                src={getSafeAssetUrl(selectedImage.url, selectedImage.url)}
                 alt={lang === 'ar' ? (selectedImage.altAr || selectedImage.titleAr) : (selectedImage.altEn || selectedImage.titleEn || selectedImage.titleAr)}
                 className="max-h-[80vh] max-w-[90vw] object-contain rounded-xl shadow-2xl border border-slate-800 cursor-default"
                 referrerPolicy="no-referrer"

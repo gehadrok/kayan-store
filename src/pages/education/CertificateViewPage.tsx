@@ -121,7 +121,7 @@ export const CertificateViewPage: React.FC<CertificateViewPageProps> = ({ code, 
           {/* Official Academy Seal Emblem */}
           <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full overflow-hidden shadow-lg border-2 border-amber-500/40 bg-slate-950 flex items-center justify-center">
             <img
-              src="/src/assets/images/edu_cert_badge_1792006149583.jpg"
+              src="/assets/images/edu_cert_badge_1792006149583.jpg"
               alt="Kayan Academy Official Crest"
               className="h-full w-full object-cover"
               referrerPolicy="no-referrer"

@@ -59,6 +59,27 @@ export function getSafeAssetUrl(url: string | null | undefined, fallback: string
     return KAYAN_STORE_HERO;
   }
 
+  // Normalize legacy education asset URLs to existing public assets
+  const eduAssetMappings: Array<[string, string]> = [
+    ['edu_kali_cyber_hero', '/assets/images/edu_kali_cyber_hero_1792006149313.jpg'],
+    ['edu_cert_badge', '/assets/images/edu_cert_badge_1792006149583.jpg'],
+    ['edu_lab_diagram', '/assets/images/edu_lab_diagram_1792006149845.jpg'],
+    ['edu_vbox_setup', '/assets/images/edu_vbox_setup_1792153558965.jpg'],
+    ['edu_kali_desktop', '/assets/images/edu_kali_desktop_1792153577032.jpg'],
+    ['edu_linux_cli', '/assets/images/edu_linux_cli_1792153596311.jpg'],
+    ['edu_networking_tcp', '/assets/images/edu_networking_tcp_1792153626663.jpg'],
+    ['edu_python_script', '/assets/images/edu_python_script_1792153652664.jpg'],
+    ['edu_nmap_wireshark', '/assets/images/edu_nmap_wireshark_1792153677984.jpg'],
+    ['edu_pentest_phases', '/assets/images/edu_pentest_phases_1792153716360.jpg'],
+    ['edu_firewall_ufw', '/assets/images/edu_firewall_ufw_1792153733622.jpg'],
+    ['edu_capstone_lab', '/assets/images/edu_capstone_lab_1792153753192.jpg'],
+  ];
+  for (const [key, publicUrl] of eduAssetMappings) {
+    if (trimmed.includes(key)) {
+      return publicUrl;
+    }
+  }
+
   // Strip legacy /src/assets/images/ prefix
   if (trimmed.startsWith('/src/assets/images/')) {
     return trimmed.replace('/src/assets/images/', '/assets/images/');

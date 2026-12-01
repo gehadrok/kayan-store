@@ -26,6 +26,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate }) => {
     { path: '/', label: t('nav.home') },
     { path: '/apps', label: t('nav.apps') },
     { path: '/products', label: t('nav.products') },
+    { path: '/education', label: t('nav.education') },
     { path: '/news', label: t('nav.news') },
     { path: '/cv', label: t('nav.cv') },
     { path: '/ai', label: t('nav.ai') },
